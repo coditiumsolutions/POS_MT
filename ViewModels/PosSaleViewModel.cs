@@ -26,6 +26,12 @@ public sealed class PosCategoryItemViewModel
     public string CategoryName { get; set; } = string.Empty;
 }
 
+public sealed class CategoryTopNavViewModel
+{
+    public IReadOnlyList<PosCategoryItemViewModel> Categories { get; init; } = [];
+    public bool UseCardLayout { get; init; }
+}
+
 public sealed class PosSaleViewModel
 {
     public string Mode { get; set; } = "Cash";

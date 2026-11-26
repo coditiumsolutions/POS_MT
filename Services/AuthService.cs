@@ -16,6 +16,7 @@ public sealed class AuthService : IAuthService
     private readonly IAuditService _auditService;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly IMemoryCache _cache;
+    private readonly IUserSchemaService _userSchema;
     private readonly ILogger<AuthService> _logger;
 
     public AuthService(
@@ -24,6 +25,7 @@ public sealed class AuthService : IAuthService
         IAuditService auditService,
         IHttpContextAccessor httpContextAccessor,
         IMemoryCache cache,
+        IUserSchemaService userSchema,
         ILogger<AuthService> logger)
     {
         _db = db;
@@ -31,6 +33,7 @@ public sealed class AuthService : IAuthService
         _auditService = auditService;
         _httpContextAccessor = httpContextAccessor;
         _cache = cache;
+        _userSchema = userSchema;
         _logger = logger;
     }
 
@@ -53,6 +56,7 @@ public sealed class AuthService : IAuthService
         User? user;
         try
         {
+            await _userSchema.EnsureSchemaAsync(cancellationToken);
             user = await _db.Users
                 .FirstOrDefaultAsync(u => u.UserName == normalizedUserName, cancellationToken);
         }

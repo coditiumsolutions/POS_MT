@@ -16,26 +16,40 @@ public class UsersController : Controller
     private readonly POSDbContext _db;
     private readonly IAuditService _audit;
     private readonly IPasswordHashService _hash;
+    private readonly IUserSchemaService _userSchema;
+    private readonly ILogger<UsersController> _logger;
 
-    public UsersController(POSDbContext db, IAuditService audit, IPasswordHashService hash)
+    public UsersController(
+        POSDbContext db,
+        IAuditService audit,
+        IPasswordHashService hash,
+        IUserSchemaService userSchema,
+        ILogger<UsersController> logger)
     {
         _db = db;
         _audit = audit;
         _hash = hash;
+        _userSchema = userSchema;
+        _logger = logger;
     }
 
     public async Task<IActionResult> Index(CancellationToken ct)
     {
-        // Normalize legacy "Admin" role labels to Administrator.
-        var legacy = await _db.Users.Where(x => x.RoleName == "Admin").ToListAsync(ct);
-        if (legacy.Count > 0)
-        {
-            foreach (var u in legacy)
-            {
-                u.RoleName = AppRoles.Administrator;
-            }
+        await _userSchema.EnsureSchemaAsync(ct);
 
-            await _db.SaveChangesAsync(ct);
+        // Normalize legacy "Admin" role labels to Administrator.
+        // Never fail the page if rename is blocked (short RoleName column, permissions, etc.).
+        try
+        {
+            await _db.Users
+                .Where(x => x.RoleName == "Admin")
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(u => u.RoleName, AppRoles.Administrator),
+                    ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not normalize legacy Admin role labels on Users/Index.");
         }
 
         return View(await _db.Users.AsNoTracking().OrderBy(x => x.UserName).ToListAsync(ct));

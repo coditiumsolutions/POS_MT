@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerAdvanceService, CustomerAdvanceService>();
         services.AddScoped<IEmployeeSchemaService, EmployeeSchemaService>();
         services.AddScoped<ISalesInvoiceSchemaService, SalesInvoiceSchemaService>();
+        services.AddScoped<IUserSchemaService, UserSchemaService>();
         services.AddScoped<IOfflineSyncCatalogService, OfflineSyncCatalogService>();
         services.AddScoped<INavContextService, NavContextService>();
 

@@ -1,0 +1,36 @@
+@model POS_MT.ViewModels.CategoryTopNavViewModel
+@{
+    var catTone = 0;
+    var useTiles = Model.UseCardLayout;
+}
+<div class="pos-category-toolbar @(useTiles ? "pos-category-tiles" : "")" id="posCategoryToolbar" role="group" aria-label="Product categories">
+    <button type="button"
+            class="btn btn-sm btn-outline-secondary pos-category-btn @(useTiles ? $"pos-cat-tone-{catTone++ % 12} active" : "active")"
+            data-category-uid="">
+        @if (useTiles)
+        {
+            <span class="pos-cat-accent" aria-hidden="true"></span>
+            <span class="pos-cat-label">All Items</span>
+        }
+        else
+        {
+            @:All Items
+        }
+    </button>
+    @foreach (var cat in Model.Categories)
+    {
+        <button type="button"
+                class="btn btn-sm btn-outline-secondary pos-category-btn @(useTiles ? $"pos-cat-tone-{catTone++ % 12}" : null)"
+                data-category-uid="@cat.Uid">
+            @if (useTiles)
+            {
+                <span class="pos-cat-accent" aria-hidden="true"></span>
+                <span class="pos-cat-label">@cat.CategoryName</span>
+            }
+            else
+            {
+                @cat.CategoryName
+            }
+        </button>
+    }
+</div>

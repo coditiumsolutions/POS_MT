@@ -1,6 +1,11 @@
 @model SalesReturnCreateViewModel
 @{
     ViewData["Title"] = "New Sales Return";
+    ViewData["CategoryTopNav"] = new CategoryTopNavViewModel
+    {
+        Categories = Model.Categories,
+        UseCardLayout = Model.UseCardLayout
+    };
     string ItemIcon(string? name)
     {
         var n = (name ?? "").ToLowerInvariant();
@@ -71,42 +76,6 @@
     <section class="pos-sale-panel">
         <div class="pos-sale-panel-header pos-sale-panel-header--search">
             <input type="search" id="productSearch" class="form-control form-control-sm" placeholder="Search items..." />
-        </div>
-        <div class="pos-category-toolbar @(Model.UseCardLayout ? "pos-category-tiles" : "")" id="posCategoryToolbar" role="group" aria-label="Product categories">
-            @{
-                var catTone = 0;
-            }
-            <button type="button"
-                    class="btn btn-sm btn-outline-secondary pos-category-btn @(Model.UseCardLayout ? $"pos-cat-tone-{catTone++ % 12} active" : "active")"
-                    data-category-uid="">
-                @if (Model.UseCardLayout)
-                {
-                    <span class="pos-cat-accent" aria-hidden="true"></span>
-                    <span class="pos-cat-icon" aria-hidden="true"><i class="bi bi-grid-fill"></i></span>
-                    <span class="pos-cat-label">All Items</span>
-                }
-                else
-                {
-                    @:All
-                }
-            </button>
-            @foreach (var cat in Model.Categories)
-            {
-                <button type="button"
-                        class="btn btn-sm btn-outline-secondary pos-category-btn @(Model.UseCardLayout ? $"pos-cat-tone-{catTone++ % 12}" : null)"
-                        data-category-uid="@cat.Uid">
-                    @if (Model.UseCardLayout)
-                    {
-                        <span class="pos-cat-accent" aria-hidden="true"></span>
-                        <span class="pos-cat-icon" aria-hidden="true"><i class="bi @ItemIcon(cat.CategoryName)"></i></span>
-                        <span class="pos-cat-label">@cat.CategoryName</span>
-                    }
-                    else
-                    {
-                        @cat.CategoryName
-                    }
-                </button>
-            }
         </div>
         @if (Model.UseCardLayout)
         {

@@ -97,6 +97,7 @@ var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
+    var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
     try
     {
         var salesInvoiceSchema = scope.ServiceProvider.GetRequiredService<ISalesInvoiceSchemaService>();
@@ -104,8 +105,17 @@ using (var scope = app.Services.CreateScope())
     }
     catch (Exception ex)
     {
-        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
         logger.LogWarning(ex, "Could not ensure SalesInvoices stamp columns at startup.");
+    }
+
+    try
+    {
+        var userSchema = scope.ServiceProvider.GetRequiredService<IUserSchemaService>();
+        await userSchema.EnsureSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Could not ensure Users schema columns at startup.");
     }
 }
 

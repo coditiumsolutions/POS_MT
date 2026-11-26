@@ -16,6 +16,8 @@
         sessionTerminal = User.FindFirst("TerminalName")?.Value;
     if (string.IsNullOrWhiteSpace(sessionBranch))
         sessionBranch = User.FindFirst("Branch")?.Value;
+    var categoryTopNav = ViewData["CategoryTopNav"] as CategoryTopNavViewModel;
+    var hasCategoryNav = categoryTopNav is not null;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -32,7 +34,7 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
 <body>
-    <div class="pos-shell">
+    <div class="pos-shell @(hasCategoryNav ? "pos-shell--has-category-nav" : "")">
         <div class="pos-header-bars">
             <header class="pos-topbar-primary">
                 <div class="pos-brand">
@@ -131,6 +133,13 @@
                 </nav>
                 <div class="pos-topbar-date" id="posTopbarDate" title="Today">@POS_MT.Services.ShopClock.FormatTopbarDate()</div>
             </header>
+
+            @if (hasCategoryNav)
+            {
+                <header class="pos-topbar-tertiary" aria-label="Product categories">
+                    <partial name="_CategoryTopNav" model="categoryTopNav" />
+                </header>
+            }
 
             <div class="pos-gold-bar" aria-hidden="true"></div>
         </div>
