@@ -78,6 +78,7 @@ body {
   width: 100%;
   min-height: var(--pos-header-secondary-height);
   height: auto;
+  margin: 0;
   background: #e1ad01; /* mustard yellow */
   display: flex;
   align-items: center;
@@ -85,16 +86,19 @@ body {
   gap: 0.75rem;
   padding: 0.35rem 1rem;
   overflow: visible;
+  border-bottom: 0;
 }
 
 .pos-topbar-tertiary {
   width: 100%;
   height: var(--pos-header-tertiary-height);
   min-height: var(--pos-header-tertiary-height);
+  margin: 0;
   background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
+  border: 0;
+  border-top: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding: 0;
   overflow-x: auto;
   overflow-y: hidden;
