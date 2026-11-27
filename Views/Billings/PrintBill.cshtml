@@ -78,12 +78,33 @@
         }
 
         .meta {
-            font-size: 0.85rem;
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
             margin-bottom: 0.85rem;
-            line-height: 1.35;
         }
 
-        .meta strong { font-weight: 700; }
+        .meta td {
+            padding: 0.35rem 0;
+            vertical-align: top;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .meta tr:last-child td {
+            border-bottom: 1px solid var(--line);
+        }
+
+        .meta td.key {
+            width: 4.2rem;
+            color: var(--muted);
+            font-weight: 600;
+            white-space: nowrap;
+            padding-right: 0.5rem;
+        }
+
+        .meta td.val {
+            font-weight: 700;
+        }
 
         .lines {
             width: 100%;
@@ -92,8 +113,9 @@
         }
 
         .lines td {
-            padding: 0.2rem 0;
+            padding: 0.35rem 0;
             vertical-align: top;
+            border-bottom: 1px solid var(--line);
         }
 
         .lines td.label { padding-right: 0.5rem; }
@@ -125,6 +147,7 @@
             font-weight: 700;
             font-size: 1.05rem;
             padding-top: 0.15rem;
+            border-bottom: 0 !important;
         }
 
         .empty {
@@ -158,14 +181,22 @@
             <div class="sub">@Model.MonthLabel</div>
         </div>
 
-        <div class="meta">
-            <div><strong>@Model.CustomerName</strong></div>
-            <div>@Model.CustomerCode@(string.IsNullOrWhiteSpace(Model.Area) ? "" : $" · {Model.Area}")</div>
-            @if (!string.IsNullOrWhiteSpace(Model.MobileNo))
-            {
-                <div>@Model.MobileNo</div>
-            }
-        </div>
+        <table class="meta">
+            <tbody>
+                <tr>
+                    <td class="key">Name:</td>
+                    <td class="val">@Model.CustomerName</td>
+                </tr>
+                <tr>
+                    <td class="key">Area:</td>
+                    <td class="val">@(string.IsNullOrWhiteSpace(Model.Area) ? "—" : Model.Area)</td>
+                </tr>
+                <tr>
+                    <td class="key">Mobile:</td>
+                    <td class="val">@(string.IsNullOrWhiteSpace(Model.MobileNo) ? "—" : Model.MobileNo)</td>
+                </tr>
+            </tbody>
+        </table>
 
         @if (Model.ProductLines.Count == 0 && Model.AdvanceAmount <= 0 && Model.ArrearsAmount <= 0)
         {
