@@ -1,0 +1,224 @@
+@model PrintBillViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = $"Bill — {Model.CustomerName} — {Model.MonthLabel}";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"]</title>
+    <style>
+        :root {
+            --ink: #0f172a;
+            --muted: #64748b;
+            --line: #94a3b8;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Arial, sans-serif;
+            color: var(--ink);
+            background: #e2e8f0;
+        }
+
+        .toolbar {
+            width: 80mm;
+            margin: 12px auto 0;
+            display: flex;
+            gap: 0.5rem;
+            justify-content: flex-end;
+        }
+
+        .toolbar button,
+        .toolbar a {
+            border: 1px solid #94a3b8;
+            background: #0f172a;
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.4rem 0.9rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .toolbar a.secondary,
+        .toolbar button.secondary {
+            background: #fff;
+            color: #0f172a;
+        }
+
+        .sheet {
+            width: 80mm;
+            margin: 12px auto 24px;
+            padding: 10mm 8mm;
+            background: #fff;
+            box-shadow: 0 1px 8px rgba(15, 23, 42, 0.12);
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 0.85rem;
+            border-bottom: 1px solid var(--ink);
+            padding-bottom: 0.55rem;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 1.1rem;
+        }
+
+        .header .sub {
+            margin-top: 0.25rem;
+            color: var(--muted);
+            font-size: 0.8rem;
+        }
+
+        .meta {
+            font-size: 0.85rem;
+            margin-bottom: 0.85rem;
+            line-height: 1.35;
+        }
+
+        .meta strong { font-weight: 700; }
+
+        .lines {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.95rem;
+        }
+
+        .lines td {
+            padding: 0.2rem 0;
+            vertical-align: top;
+        }
+
+        .lines td.label { padding-right: 0.5rem; }
+        .lines td.eq {
+            width: 1.1rem;
+            text-align: center;
+            color: var(--muted);
+        }
+        .lines td.amount {
+            text-align: right;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .lines tr.credit td.amount { color: #b45309; }
+        .note {
+            color: var(--muted);
+            font-size: 0.75rem;
+            margin-top: 0.1rem;
+        }
+
+        .divider {
+            border: 0;
+            border-top: 2px solid var(--ink);
+            margin: 0.65rem 0;
+        }
+
+        .total-row td {
+            font-weight: 700;
+            font-size: 1.05rem;
+            padding-top: 0.15rem;
+        }
+
+        .empty {
+            color: var(--muted);
+            font-size: 0.9rem;
+            text-align: center;
+            padding: 1rem 0;
+        }
+
+        @@media print {
+            body { background: #fff; }
+            .toolbar { display: none !important; }
+            .sheet {
+                box-shadow: none;
+                margin: 0;
+                width: 100%;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <a class="secondary" asp-action="BillSummary" asp-route-month="@Model.Month" asp-route-year="@Model.Year" asp-route-customerUid="@Model.CustomerUid">Back</a>
+        <button type="button" onclick="window.print()">Print</button>
+    </div>
+
+    <div class="sheet">
+        <div class="header">
+            <h1>Monthly Bill</h1>
+            <div class="sub">@Model.MonthLabel</div>
+        </div>
+
+        <div class="meta">
+            <div><strong>@Model.CustomerName</strong></div>
+            <div>@Model.CustomerCode@(string.IsNullOrWhiteSpace(Model.Area) ? "" : $" · {Model.Area}")</div>
+            @if (!string.IsNullOrWhiteSpace(Model.MobileNo))
+            {
+                <div>@Model.MobileNo</div>
+            }
+        </div>
+
+        @if (Model.ProductLines.Count == 0 && Model.AdvanceAmount <= 0 && Model.ArrearsAmount <= 0)
+        {
+            <div class="empty">No bill amounts found for this month.</div>
+        }
+        else
+        {
+            <table class="lines">
+                <tbody>
+                @foreach (var line in Model.ProductLines)
+                {
+                    <tr>
+                        <td class="label">@line.Label</td>
+                        <td class="eq">=</td>
+                        <td class="amount">@line.Amount.ToString("0.##")</td>
+                    </tr>
+                }
+
+                @if (Model.AdvanceAmount > 0)
+                {
+                    <tr class="credit">
+                        <td class="label">
+                            Advance
+                            <div class="note">(Minus from Bill)</div>
+                        </td>
+                        <td class="eq">=</td>
+                        <td class="amount">@Model.AdvanceAmount.ToString("0.##")</td>
+                    </tr>
+                }
+
+                @if (Model.ArrearsAmount > 0)
+                {
+                    <tr>
+                        <td class="label">Arrears</td>
+                        <td class="eq">=</td>
+                        <td class="amount">@Model.ArrearsAmount.ToString("0.##")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+
+            <hr class="divider" />
+
+            <table class="lines">
+                <tbody>
+                    <tr class="total-row">
+                        <td class="label">Total Bill</td>
+                        <td class="eq">=</td>
+                        <td class="amount">@Model.TotalBill.ToString("0.##")</td>
+                    </tr>
+                </tbody>
+            </table>
+        }
+    </div>
+</body>
+</html>

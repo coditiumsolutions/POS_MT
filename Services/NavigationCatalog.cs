@@ -59,6 +59,10 @@ public static class NavigationCatalog
             new("Wastage", "Wastage", IconClass: "bi-trash"),
             new("Stock Adjustment", "StockAdjustments", IconClass: "bi-arrow-left-right")
         ]),
+        new("Billings", "Billings",
+        [
+            new("Bill Summary", "Billings", "BillSummary", IconClass: "bi-receipt-cutoff")
+        ]),
         new("AllModules", "All Modules",
         [
             new("Vendors", "Vendors", IconClass: "bi-truck"),

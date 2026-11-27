@@ -31,6 +31,7 @@ public static class RoleModuleAccess
             ["EmployeeAttendance"] = [AppRoles.Administrator, AppRoles.Manager],
             ["EmployeePayments"] = [AppRoles.Administrator, AppRoles.Manager],
             ["Reports"] = [AppRoles.Administrator, AppRoles.Manager],
+            ["Billings"] = [AppRoles.Administrator, AppRoles.Manager, AppRoles.Cashier],
             ["POS"] = [AppRoles.Administrator, AppRoles.Manager, AppRoles.Cashier],
             ["YogurtProduction"] = [AppRoles.Administrator, AppRoles.Manager, AppRoles.Cashier],
             ["Customers"] = [AppRoles.Administrator, AppRoles.Manager, AppRoles.Cashier],
