@@ -1,0 +1,135 @@
+@model RecoverableAmountPageViewModel
+@{
+    ViewData["Title"] = "Recoverable Amount";
+    var monthLabel = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(Model.Month);
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <div>
+        <h1 class="page-heading mb-1">Recoverable Amount</h1>
+        <p class="text-muted mb-0">Unpaid monthly supply balances for the selected month and year.</p>
+    </div>
+    <div class="fw-semibold">Total recoverable: @Model.TotalRecoverable.ToString("N2")</div>
+</div>
+
+<form method="get" asp-action="RecoverableAmount" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Month">Month</label>
+            <select id="Month" name="month" asp-for="Month" asp-items="Model.Months" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Year">Year</label>
+            <select id="Year" name="year" asp-for="Year" asp-items="Model.Years" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-auto col-sm-6">
+            <button type="submit" class="btn btn-primary btn-sm px-3">Apply</button>
+        </div>
+    </div>
+</form>
+
+<div class="row g-2 mb-2">
+    <div class="col-md-4 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Period</div>
+            <div class="fs-5 fw-semibold mb-0">@monthLabel @Model.Year</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Customers</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.Rows.Count</div>
+        </div>
+    </div>
+    <div class="col-md-4 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric report-metric--amount">
+            <div class="small mb-0">Total Recoverable</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.TotalRecoverable.ToString("N2")</div>
+        </div>
+    </div>
+</div>
+
+<div class="bg-white border rounded p-2 mb-2">
+    <table class="table table-sm table-striped table-hover align-middle w-100" id="recoverableAmountTable">
+        <thead>
+            <tr>
+                <th>Customer</th>
+                <th>Code</th>
+                <th>Area</th>
+                <th>Mobile</th>
+                <th class="text-end">Invoices</th>
+                <th class="text-end">Net</th>
+                <th class="text-end">Paid</th>
+                <th class="text-end">Recoverable</th>
+                <th style="width:9rem;"></th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr>
+                <td>@row.CustomerName</td>
+                <td>@row.CustomerCode</td>
+                <td>@(string.IsNullOrWhiteSpace(row.Area) ? "—" : row.Area)</td>
+                <td>@(string.IsNullOrWhiteSpace(row.MobileNo) ? "—" : row.MobileNo)</td>
+                <td class="text-end">@row.InvoiceCount</td>
+                <td class="text-end">@row.NetAmount.ToString("N2")</td>
+                <td class="text-end">@row.PaidAmount.ToString("N2")</td>
+                <td class="text-end fw-semibold">@row.RecoverableAmount.ToString("N2")</td>
+                <td class="text-end text-nowrap">
+                    <a class="btn btn-sm btn-success"
+                       asp-action="CollectPayment"
+                       asp-route-customerUid="@row.CustomerUid"
+                       asp-route-month="@Model.Month"
+                       asp-route-year="@Model.Year">Pay</a>
+                    <a class="btn btn-sm btn-outline-secondary"
+                       asp-controller="Customers"
+                       asp-action="Details"
+                       asp-route-id="@row.CustomerUid">View</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+        @if (Model.Rows.Count > 0)
+        {
+            <tfoot>
+                <tr class="fw-semibold">
+                    <td colspan="4" class="text-end">Total</td>
+                    <td class="text-end">@Model.Rows.Sum(x => x.InvoiceCount)</td>
+                    <td class="text-end">@Model.TotalNet.ToString("N2")</td>
+                    <td class="text-end">@Model.TotalPaid.ToString("N2")</td>
+                    <td class="text-end">@Model.TotalRecoverable.ToString("N2")</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        }
+    </table>
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="text-muted text-center py-3">No recoverable monthly balances for @monthLabel @Model.Year.</div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        $(function () {
+            var $table = $('#recoverableAmountTable');
+            if (!$table.length || $table.find('tbody tr').length === 0) return;
+            if ($.fn.DataTable.isDataTable($table)) $table.DataTable().destroy();
+            $table.DataTable({
+                paging: true,
+                pageLength: 25,
+                lengthMenu: [10, 25, 50, 100],
+                order: [[7, 'desc']],
+                info: true,
+                searching: true,
+                autoWidth: false,
+                columnDefs: [{ orderable: false, targets: 8 }],
+                dom:
+                    "<'row'<'col-sm-12 col-md-6'f>>" +
+                    "<'row dt-row'<'col-sm-12'tr>>" +
+                    "<'row dt-controls-bottom align-items-center mt-2'<'col-sm-12 col-md-4'l><'col-sm-12 col-md-4'i><'col-sm-12 col-md-4'p>>"
+            });
+        });
+    </script>
+}

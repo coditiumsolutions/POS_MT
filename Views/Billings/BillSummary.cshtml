@@ -38,7 +38,7 @@
                 <th>Code</th>
                 <th>Area</th>
                 <th>Mobile</th>
-                <th class="text-end" style="width:8.5rem;">Action</th>
+                <th class="text-end" style="width:14rem;">Action</th>
             </tr>
         </thead>
         <tbody>
@@ -49,7 +49,12 @@
                 <td>@customer.CustomerCode</td>
                 <td>@(string.IsNullOrWhiteSpace(customer.Area) ? "—" : customer.Area)</td>
                 <td>@(string.IsNullOrWhiteSpace(customer.MobileNo) ? "—" : customer.MobileNo)</td>
-                <td class="text-end">
+                <td class="text-end text-nowrap">
+                    <a class="btn btn-success btn-sm"
+                       asp-action="CollectPayment"
+                       asp-route-customerUid="@customer.Uid"
+                       asp-route-month="@Model.Month"
+                       asp-route-year="@Model.Year">Pay</a>
                     <a class="btn btn-primary btn-sm"
                        asp-action="PrintBill"
                        asp-route-customerUid="@customer.Uid"

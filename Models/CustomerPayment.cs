@@ -50,6 +50,12 @@ public partial class CustomerPayment
     [StringLength(500)]
     public string? Remarks { get; set; }
 
+    /// <summary>Billing period year when payment is collected against a monthly bill.</summary>
+    public int? BillingYear { get; set; }
+
+    /// <summary>Billing period month (1-12) when payment is collected against a monthly bill.</summary>
+    public int? BillingMonth { get; set; }
+
     [Precision(0)]
     public DateTime CreatedDate { get; set; }
 }

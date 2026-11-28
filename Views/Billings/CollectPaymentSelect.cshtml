@@ -1,0 +1,110 @@
+@model CollectPaymentSelectViewModel
+@{
+    ViewData["Title"] = "Collect Payment";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <div>
+        <h1 class="page-heading mb-1">Collect Payment</h1>
+        <p class="text-muted mb-0">Select month and year, then collect payment for a customer’s monthly bill. Multiple payments against the same month are supported.</p>
+    </div>
+</div>
+
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success py-2">@success</div>
+}
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger py-2">@error</div>
+}
+
+<form method="get" asp-action="CollectPayment" id="collectPaymentFilterForm" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Month">Month</label>
+            <select id="Month" name="month" asp-for="Month" asp-items="Model.Months" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Year">Year</label>
+            <select id="Year" name="year" asp-for="Year" asp-items="Model.Years" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-3 col-sm-6">
+            <label class="form-label small mb-1" for="collectPaymentFilter">Filter customer</label>
+            <input type="search" id="collectPaymentFilter" class="form-control form-control-sm" placeholder="Filter…" autocomplete="off" />
+        </div>
+        <div class="col-md-auto col-sm-6">
+            <button type="submit" class="btn btn-outline-secondary btn-sm px-3">Apply</button>
+        </div>
+    </div>
+</form>
+
+<div class="bg-white border rounded p-2 mb-2">
+    <table class="table table-sm table-striped table-hover align-middle w-100" id="collectPaymentCustomersTable">
+        <thead>
+            <tr>
+                <th>Customer</th>
+                <th>Code</th>
+                <th>Area</th>
+                <th>Mobile</th>
+                <th class="text-end" style="width:8.5rem;">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var customer in Model.Customers)
+        {
+            <tr>
+                <td>@customer.CustomerName</td>
+                <td>@customer.CustomerCode</td>
+                <td>@(string.IsNullOrWhiteSpace(customer.Area) ? "—" : customer.Area)</td>
+                <td>@(string.IsNullOrWhiteSpace(customer.MobileNo) ? "—" : customer.MobileNo)</td>
+                <td class="text-end">
+                    <a class="btn btn-success btn-sm"
+                       asp-action="CollectPayment"
+                       asp-route-customerUid="@customer.Uid"
+                       asp-route-month="@Model.Month"
+                       asp-route-year="@Model.Year">Collect</a>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    @if (Model.Customers.Count == 0)
+    {
+        <div class="text-muted text-center py-3">No monthly customers found.</div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        $(function () {
+            var $table = $('#collectPaymentCustomersTable');
+            if (!$table.length || $table.find('tbody tr').length === 0) {
+                return;
+            }
+
+            if ($.fn.DataTable.isDataTable($table)) {
+                $table.DataTable().destroy();
+            }
+
+            var table = $table.DataTable({
+                paging: true,
+                pageLength: 25,
+                lengthMenu: [10, 25, 50, 100],
+                ordering: true,
+                order: [[0, 'asc']],
+                info: true,
+                searching: true,
+                autoWidth: false,
+                columnDefs: [{ orderable: false, targets: 4 }],
+                dom:
+                    "<'row dt-row'<'col-sm-12'tr>>" +
+                    "<'row dt-controls-bottom align-items-center mt-2'<'col-sm-12 col-md-4'l><'col-sm-12 col-md-4'i><'col-sm-12 col-md-4'p>>"
+            });
+
+            $('#collectPaymentFilter').on('input', function () {
+                table.search(this.value || '').draw();
+            });
+        });
+    </script>
+}

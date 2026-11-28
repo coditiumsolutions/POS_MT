@@ -28,6 +28,10 @@ public sealed class CustomerAdvanceService : ICustomerAdvanceService
                     "ALTER TABLE Customers ADD COLUMN AdvanceBalance REAL NOT NULL DEFAULT 0", cancellationToken);
                 await EnsureSqliteColumnAsync("CustomerPayments", "AppliedToInvoiceAmount",
                     "ALTER TABLE CustomerPayments ADD COLUMN AppliedToInvoiceAmount REAL NOT NULL DEFAULT 0", cancellationToken);
+                await EnsureSqliteColumnAsync("CustomerPayments", "BillingYear",
+                    "ALTER TABLE CustomerPayments ADD COLUMN BillingYear INTEGER NULL", cancellationToken);
+                await EnsureSqliteColumnAsync("CustomerPayments", "BillingMonth",
+                    "ALTER TABLE CustomerPayments ADD COLUMN BillingMonth INTEGER NULL", cancellationToken);
             }
             else
             {
@@ -38,6 +42,14 @@ public sealed class CustomerAdvanceService : ICustomerAdvanceService
                 await _db.Database.ExecuteSqlRawAsync("""
                     IF COL_LENGTH(N'dbo.CustomerPayments', N'AppliedToInvoiceAmount') IS NULL
                         ALTER TABLE dbo.CustomerPayments ADD [AppliedToInvoiceAmount] DECIMAL(18, 2) NOT NULL CONSTRAINT DF_CustomerPayments_AppliedToInvoiceAmount DEFAULT (0);
+                    """, cancellationToken);
+                await _db.Database.ExecuteSqlRawAsync("""
+                    IF COL_LENGTH(N'dbo.CustomerPayments', N'BillingYear') IS NULL
+                        ALTER TABLE dbo.CustomerPayments ADD [BillingYear] INT NULL;
+                    """, cancellationToken);
+                await _db.Database.ExecuteSqlRawAsync("""
+                    IF COL_LENGTH(N'dbo.CustomerPayments', N'BillingMonth') IS NULL
+                        ALTER TABLE dbo.CustomerPayments ADD [BillingMonth] INT NULL;
                     """, cancellationToken);
             }
         }

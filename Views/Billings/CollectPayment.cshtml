@@ -1,0 +1,157 @@
+@model CollectPaymentFormViewModel
+@{
+    ViewData["Title"] = "Collect Payment";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <div>
+        <h1 class="page-heading mb-1">Collect Payment</h1>
+        <p class="text-muted mb-0">
+            @Model.CustomerName (@Model.CustomerCode)
+            @if (!string.IsNullOrWhiteSpace(Model.Area))
+            {
+                <span>· @Model.Area</span>
+            }
+            · @Model.MonthLabel
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-secondary btn-sm"
+           asp-action="CollectPayment"
+           asp-route-month="@Model.Month"
+           asp-route-year="@Model.Year">Back</a>
+        <a class="btn btn-outline-primary btn-sm"
+           asp-action="PrintBill"
+           asp-route-customerUid="@Model.CustomerUid"
+           asp-route-month="@Model.Month"
+           asp-route-year="@Model.Year"
+           target="_blank">Print Bill</a>
+    </div>
+</div>
+
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success py-2">@success</div>
+}
+
+<div class="row g-2 mb-2">
+    <div class="col-md-3 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Month invoices</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.InvoiceCount</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Bill net</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.BillNetAmount.ToString("N2")</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Paid</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.BillPaidAmount.ToString("N2")</div>
+        </div>
+    </div>
+    <div class="col-md-3 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric report-metric--amount">
+            <div class="small mb-0">Balance due</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.BillBalanceAmount.ToString("N2")</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col-lg-5">
+        <div class="bg-white border rounded p-3 h-100">
+            <h2 class="h6 mb-3">Add payment</h2>
+            <p class="small text-muted mb-3">
+                Customer may pay in multiple installments against this month. Excess over the bill balance is kept as advance
+                (current advance: <strong>@Model.CustomerAdvanceBalance.ToString("N2")</strong>).
+            </p>
+            <form method="post" asp-action="CollectPayment">
+                @Html.AntiForgeryToken()
+                <input type="hidden" asp-for="CustomerUid" />
+                <input type="hidden" asp-for="Month" />
+                <input type="hidden" asp-for="Year" />
+                <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
+
+                <div class="mb-2">
+                    <label asp-for="PaymentDate" class="form-label small mb-1"></label>
+                    <input asp-for="PaymentDate" class="form-control form-control-sm" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" />
+                    <span asp-validation-for="PaymentDate" class="text-danger"></span>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="Amount" class="form-label small mb-1"></label>
+                    <input asp-for="Amount" class="form-control form-control-sm" inputmode="decimal" />
+                    <span asp-validation-for="Amount" class="text-danger"></span>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="PaymentMethodUid" class="form-label small mb-1"></label>
+                    <select asp-for="PaymentMethodUid" class="form-select form-select-sm" asp-items="Model.PaymentMethods">
+                        <option value="">-- Select --</option>
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label asp-for="ReferenceNo" class="form-label small mb-1"></label>
+                    <input asp-for="ReferenceNo" class="form-control form-control-sm" />
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Remarks" class="form-label small mb-1"></label>
+                    <textarea asp-for="Remarks" class="form-control form-control-sm" rows="2"></textarea>
+                </div>
+                <button type="submit" class="btn btn-success btn-sm px-3">Save payment</button>
+            </form>
+        </div>
+    </div>
+    <div class="col-lg-7">
+        <div class="bg-white border rounded p-3 h-100">
+            <h2 class="h6 mb-3">Payments for @Model.MonthLabel</h2>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Payment #</th>
+                            <th>Invoice</th>
+                            <th>Method</th>
+                            <th class="text-end">Amount</th>
+                            <th class="text-end">Applied</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    @if (Model.Payments.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6" class="text-muted text-center py-3">No payments recorded for this month yet.</td>
+                        </tr>
+                    }
+                    else
+                    {
+                        foreach (var pay in Model.Payments)
+                        {
+                            <tr>
+                                <td>@pay.PaymentDate.ToString("dd-MMM-yyyy HH:mm")</td>
+                                <td>@pay.PaymentNo</td>
+                                <td>@(string.IsNullOrWhiteSpace(pay.InvoiceNo) ? "Advance" : pay.InvoiceNo)</td>
+                                <td>@(string.IsNullOrWhiteSpace(pay.PaymentMethod) ? "—" : pay.PaymentMethod)</td>
+                                <td class="text-end">@pay.Amount.ToString("N2")</td>
+                                <td class="text-end">@pay.AppliedToInvoiceAmount.ToString("N2")</td>
+                            </tr>
+                        }
+                        <tr class="fw-semibold">
+                            <td colspan="4" class="text-end">Total</td>
+                            <td class="text-end">@Model.Payments.Sum(x => x.Amount).ToString("N2")</td>
+                            <td class="text-end">@Model.Payments.Sum(x => x.AppliedToInvoiceAmount).ToString("N2")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

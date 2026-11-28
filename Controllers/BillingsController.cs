@@ -1,10 +1,12 @@
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
 using POS_MT.Data;
 using POS_MT.Interfaces;
+using POS_MT.Models;
 using POS_MT.Services;
 using POS_MT.ViewModels;
 
@@ -19,12 +21,18 @@ public class BillingsController : Controller
     private readonly POSDbContext _db;
     private readonly INavContextService _navContext;
     private readonly ICustomerAdvanceService _advance;
+    private readonly IAuditService _audit;
 
-    public BillingsController(POSDbContext db, INavContextService navContext, ICustomerAdvanceService advance)
+    public BillingsController(
+        POSDbContext db,
+        INavContextService navContext,
+        ICustomerAdvanceService advance,
+        IAuditService audit)
     {
         _db = db;
         _navContext = navContext;
         _advance = advance;
+        _audit = audit;
     }
 
     private void EnsureBillingsNav() => _navContext.SetArea("Billings");
@@ -50,6 +58,112 @@ public class BillingsController : Controller
             Months = BuildMonthOptions(selectedMonth),
             Years = BuildYearOptions(selectedYear, now.Year),
             Customers = await LoadMonthlyCustomersAsync(customerUid is > 0 ? customerUid.Value : null, ct)
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> AdvanceAmount(CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        ViewData["Title"] = "Advance Amount";
+
+        var rows = await _db.Customers.AsNoTracking()
+            .Where(x => x.IsActive
+                        && x.AdvanceBalance > 0
+                        && x.CustomerCode != "C001"
+                        && !x.CustomerName.Contains("Walk-in")
+                        && !x.CustomerName.Contains("Walk-In")
+                        && !x.CustomerName.Contains("Walk In"))
+            .OrderByDescending(x => x.AdvanceBalance)
+            .ThenBy(x => x.CustomerName)
+            .Select(x => new AdvanceAmountRowViewModel
+            {
+                Uid = x.Uid,
+                CustomerCode = x.CustomerCode,
+                CustomerName = x.CustomerName,
+                Area = x.Area,
+                MobileNo = x.MobileNo,
+                AdvanceBalance = x.AdvanceBalance
+            })
+            .ToListAsync(ct);
+
+        return View(new AdvanceAmountPageViewModel
+        {
+            Rows = rows,
+            TotalAdvance = rows.Sum(x => x.AdvanceBalance)
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> RecoverableAmount(int? month, int? year, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        ViewData["Title"] = "Recoverable Amount";
+
+        var now = DateTime.Now;
+        var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
+        var selectedYear = year is >= 2020 and <= 2100 ? year.Value : now.Year;
+        var monthStart = new DateTime(selectedYear, selectedMonth, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+
+        var raw = await (
+            from inv in _db.SalesInvoices.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on inv.CustomerUid equals c.Uid
+            where inv.CustomerUid != null
+                  && inv.InvoiceStatus != "Cancelled"
+                  && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
+                  && inv.InvoiceStatus != WastageController.WastageStatus
+                  && inv.Remarks != null
+                  && inv.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
+                  && inv.InvoiceDate >= monthStart
+                  && inv.InvoiceDate < monthEndExclusive
+                  && inv.BalanceAmount > 0
+                  && c.IsActive
+                  && c.CustomerCode != "C001"
+                  && !c.CustomerName.Contains("Walk-in")
+                  && !c.CustomerName.Contains("Walk-In")
+                  && !c.CustomerName.Contains("Walk In")
+            select new
+            {
+                CustomerUid = c.Uid,
+                c.CustomerCode,
+                c.CustomerName,
+                c.Area,
+                c.MobileNo,
+                inv.NetAmount,
+                inv.PaidAmount,
+                inv.BalanceAmount
+            })
+            .ToListAsync(ct);
+
+        var rows = raw
+            .GroupBy(x => new { x.CustomerUid, x.CustomerCode, x.CustomerName, x.Area, x.MobileNo })
+            .Select(g => new RecoverableAmountRowViewModel
+            {
+                CustomerUid = g.Key.CustomerUid,
+                CustomerCode = g.Key.CustomerCode,
+                CustomerName = g.Key.CustomerName,
+                Area = g.Key.Area,
+                MobileNo = g.Key.MobileNo,
+                InvoiceCount = g.Count(),
+                NetAmount = g.Sum(x => x.NetAmount),
+                PaidAmount = g.Sum(x => x.PaidAmount),
+                RecoverableAmount = g.Sum(x => x.BalanceAmount)
+            })
+            .OrderByDescending(x => x.RecoverableAmount)
+            .ThenBy(x => x.CustomerName)
+            .ToList();
+
+        return View(new RecoverableAmountPageViewModel
+        {
+            Month = selectedMonth,
+            Year = selectedYear,
+            Months = BuildMonthOptions(selectedMonth),
+            Years = BuildYearOptions(selectedYear, now.Year),
+            Rows = rows,
+            TotalRecoverable = rows.Sum(x => x.RecoverableAmount),
+            TotalNet = rows.Sum(x => x.NetAmount),
+            TotalPaid = rows.Sum(x => x.PaidAmount)
         });
     }
 
@@ -165,6 +279,313 @@ public class BillingsController : Controller
             ArrearsAmount = arrears,
             TotalBill = totalBill
         });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> CollectPayment(
+        int? customerUid,
+        int? month,
+        int? year,
+        CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        await _advance.EnsureSchemaAsync(ct);
+
+        var now = DateTime.Now;
+        var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
+        var selectedYear = year is >= 2020 and <= 2100 ? year.Value : now.Year;
+
+        if (customerUid is null or <= 0)
+        {
+            ViewData["Title"] = "Collect Payment";
+            return View("CollectPaymentSelect", new CollectPaymentSelectViewModel
+            {
+                Month = selectedMonth,
+                Year = selectedYear,
+                Months = BuildMonthOptions(selectedMonth),
+                Years = BuildYearOptions(selectedYear, now.Year),
+                Customers = await LoadMonthlyCustomersAsync(null, ct)
+            });
+        }
+
+        var model = await BuildCollectPaymentFormAsync(customerUid.Value, selectedMonth, selectedYear, ct);
+        if (model is null)
+            return NotFound();
+
+        ViewData["Title"] = "Collect Payment";
+        return View(model);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> CollectPayment(CollectPaymentFormViewModel model, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        await _advance.EnsureSchemaAsync(ct);
+
+        if (model.CustomerUid <= 0 || model.Month is < 1 or > 12 || model.Year is < 2020 or > 2100)
+            return BadRequest("Customer, month, and year are required.");
+
+        if (!ModelState.IsValid)
+        {
+            var invalid = await BuildCollectPaymentFormAsync(model.CustomerUid, model.Month, model.Year, ct);
+            if (invalid is null) return NotFound();
+            invalid.PaymentDate = model.PaymentDate;
+            invalid.Amount = model.Amount;
+            invalid.PaymentMethodUid = model.PaymentMethodUid;
+            invalid.ReferenceNo = model.ReferenceNo;
+            invalid.Remarks = model.Remarks;
+            ViewData["Title"] = "Collect Payment";
+            return View(invalid);
+        }
+
+        var customer = await _db.Customers.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Uid == model.CustomerUid && x.IsActive, ct);
+        if (customer is null)
+            return NotFound();
+
+        int? userUid = null;
+        if (int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId))
+            userUid = parsedUserId;
+
+        var monthStart = new DateTime(model.Year, model.Month, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+        var monthLabel = monthStart.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
+        var remarksBase = string.IsNullOrWhiteSpace(model.Remarks)
+            ? $"Monthly bill payment ({monthLabel})"
+            : model.Remarks.Trim();
+        if (remarksBase.Length > 500)
+            remarksBase = remarksBase[..500];
+
+        var unpaidInvoices = await _db.SalesInvoices
+            .Where(x => x.CustomerUid == model.CustomerUid
+                        && x.InvoiceStatus != "Cancelled"
+                        && x.InvoiceStatus != SalesReturnsController.ReturnStatus
+                        && x.InvoiceStatus != WastageController.WastageStatus
+                        && x.Remarks != null
+                        && x.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
+                        && x.InvoiceDate >= monthStart
+                        && x.InvoiceDate < monthEndExclusive
+                        && x.BalanceAmount > 0)
+            .OrderBy(x => x.InvoiceDate)
+            .ThenBy(x => x.Uid)
+            .ToListAsync(ct);
+
+        var remaining = decimal.Round(model.Amount, 2);
+        if (remaining <= 0)
+        {
+            ModelState.AddModelError(nameof(model.Amount), "Amount must be greater than zero.");
+            var retry = await BuildCollectPaymentFormAsync(model.CustomerUid, model.Month, model.Year, ct);
+            if (retry is null) return NotFound();
+            retry.PaymentDate = model.PaymentDate;
+            retry.Amount = model.Amount;
+            retry.PaymentMethodUid = model.PaymentMethodUid;
+            retry.ReferenceNo = model.ReferenceNo;
+            retry.Remarks = model.Remarks;
+            ViewData["Title"] = "Collect Payment";
+            return View(retry);
+        }
+
+        var paymentDate = model.PaymentDate == default ? DateTime.Now : model.PaymentDate;
+        var createdCount = 0;
+        var appliedTotal = 0m;
+        var advanceTotal = 0m;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            foreach (var invoice in unpaidInvoices)
+            {
+                if (remaining <= 0)
+                    break;
+
+                var due = Math.Max(0, invoice.BalanceAmount);
+                if (due <= 0)
+                    continue;
+
+                var chunk = Math.Min(remaining, due);
+                var payment = new CustomerPayment
+                {
+                    PaymentNo = await NextMonthlyPaymentNoAsync(ct),
+                    PaymentDate = paymentDate,
+                    CustomerUid = model.CustomerUid,
+                    SalesInvoiceUid = invoice.Uid,
+                    PaymentMethodUid = model.PaymentMethodUid,
+                    Amount = chunk,
+                    ReferenceNo = string.IsNullOrWhiteSpace(model.ReferenceNo) ? null : model.ReferenceNo.Trim(),
+                    UserUid = userUid,
+                    Remarks = remarksBase,
+                    BillingYear = model.Year,
+                    BillingMonth = model.Month,
+                    CreatedDate = DateTime.Now
+                };
+
+                _db.CustomerPayments.Add(payment);
+                await _advance.ApplyNewPaymentAsync(payment, ct);
+                remaining = decimal.Round(remaining - chunk, 2);
+                appliedTotal += payment.AppliedToInvoiceAmount;
+                advanceTotal += payment.Amount - payment.AppliedToInvoiceAmount;
+                createdCount++;
+            }
+
+            if (remaining > 0)
+            {
+                var advancePayment = new CustomerPayment
+                {
+                    PaymentNo = await NextMonthlyPaymentNoAsync(ct),
+                    PaymentDate = paymentDate,
+                    CustomerUid = model.CustomerUid,
+                    SalesInvoiceUid = null,
+                    PaymentMethodUid = model.PaymentMethodUid,
+                    Amount = remaining,
+                    ReferenceNo = string.IsNullOrWhiteSpace(model.ReferenceNo) ? null : model.ReferenceNo.Trim(),
+                    UserUid = userUid,
+                    Remarks = remarksBase,
+                    BillingYear = model.Year,
+                    BillingMonth = model.Month,
+                    CreatedDate = DateTime.Now
+                };
+
+                _db.CustomerPayments.Add(advancePayment);
+                await _advance.ApplyNewPaymentAsync(advancePayment, ct);
+                await _advance.AutoApplyAdvanceFifoAsync(model.CustomerUid, userUid, terminalUid: null, ct);
+                advanceTotal += advancePayment.Amount - advancePayment.AppliedToInvoiceAmount;
+                createdCount++;
+            }
+
+            await _db.SaveChangesAsync(ct);
+            await _audit.WriteAsync(
+                "Payment",
+                "CustomerPayments",
+                model.CustomerUid.ToString(),
+                $"Monthly bill payment {monthLabel} for {customer.CustomerCode}: {model.Amount:N2} " +
+                $"(applied {appliedTotal:N2}, advance {advanceTotal:N2}, entries {createdCount})",
+                ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (InvalidOperationException ex)
+        {
+            await tx.RollbackAsync(ct);
+            ModelState.AddModelError(string.Empty, ex.Message);
+            var failed = await BuildCollectPaymentFormAsync(model.CustomerUid, model.Month, model.Year, ct);
+            if (failed is null) return NotFound();
+            failed.PaymentDate = model.PaymentDate;
+            failed.Amount = model.Amount;
+            failed.PaymentMethodUid = model.PaymentMethodUid;
+            failed.ReferenceNo = model.ReferenceNo;
+            failed.Remarks = model.Remarks;
+            ViewData["Title"] = "Collect Payment";
+            return View(failed);
+        }
+
+        var balance = await _advance.GetAdvanceBalanceAsync(model.CustomerUid, ct);
+        TempData["Success"] = createdCount > 1
+            ? $"Payment recorded in {createdCount} entries. Applied {appliedTotal:N2} to monthly invoices; customer advance credit {balance:N2}."
+            : appliedTotal > 0 && advanceTotal > 0
+                ? $"Payment saved. Applied {appliedTotal:N2} to bill; advance credit now {balance:N2}."
+                : appliedTotal > 0
+                    ? $"Payment of {appliedTotal:N2} applied to monthly bill."
+                    : $"Payment saved as advance. Customer advance credit: {balance:N2}.";
+
+        return RedirectToAction(nameof(CollectPayment), new
+        {
+            customerUid = model.CustomerUid,
+            month = model.Month,
+            year = model.Year
+        });
+    }
+
+    private async Task<CollectPaymentFormViewModel?> BuildCollectPaymentFormAsync(
+        int customerUid,
+        int month,
+        int year,
+        CancellationToken ct)
+    {
+        var customer = await _db.Customers.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Uid == customerUid && x.IsActive, ct);
+        if (customer is null)
+            return null;
+
+        var monthStart = new DateTime(year, month, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+
+        var invoiceTotals = await _db.SalesInvoices.AsNoTracking()
+            .Where(x => x.CustomerUid == customerUid
+                        && x.InvoiceStatus != "Cancelled"
+                        && x.InvoiceStatus != SalesReturnsController.ReturnStatus
+                        && x.InvoiceStatus != WastageController.WastageStatus
+                        && x.Remarks != null
+                        && x.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
+                        && x.InvoiceDate >= monthStart
+                        && x.InvoiceDate < monthEndExclusive)
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Count = g.Count(),
+                Net = g.Sum(x => x.NetAmount),
+                Paid = g.Sum(x => x.PaidAmount),
+                Balance = g.Sum(x => x.BalanceAmount)
+            })
+            .FirstOrDefaultAsync(ct);
+
+        var payments = await (
+            from p in _db.CustomerPayments.AsNoTracking()
+            join inv in _db.SalesInvoices.AsNoTracking() on p.SalesInvoiceUid equals inv.Uid into invJoin
+            from inv in invJoin.DefaultIfEmpty()
+            join pm in _db.PaymentMethods.AsNoTracking() on p.PaymentMethodUid equals pm.Uid into pmJoin
+            from pm in pmJoin.DefaultIfEmpty()
+            where p.CustomerUid == customerUid
+                  && p.BillingYear == year
+                  && p.BillingMonth == month
+            orderby p.PaymentDate descending, p.Uid descending
+            select new MonthlyBillPaymentRowViewModel
+            {
+                Uid = p.Uid,
+                PaymentNo = p.PaymentNo,
+                PaymentDate = p.PaymentDate,
+                Amount = p.Amount,
+                AppliedToInvoiceAmount = p.AppliedToInvoiceAmount,
+                PaymentMethod = pm != null ? pm.PaymentName : null,
+                ReferenceNo = p.ReferenceNo,
+                Remarks = p.Remarks,
+                InvoiceNo = inv != null ? inv.InvoiceNo : null
+            }).ToListAsync(ct);
+
+        var paymentMethods = await _db.PaymentMethods.AsNoTracking()
+            .Where(x => x.IsActive)
+            .OrderBy(x => x.PaymentName)
+            .Select(x => new SelectListItem(x.PaymentName, x.Uid.ToString(CultureInfo.InvariantCulture)))
+            .ToListAsync(ct);
+
+        var advance = await _advance.GetAdvanceBalanceAsync(customerUid, ct);
+        if (advance < 0) advance = 0;
+
+        return new CollectPaymentFormViewModel
+        {
+            CustomerUid = customer.Uid,
+            Month = month,
+            Year = year,
+            CustomerCode = customer.CustomerCode,
+            CustomerName = customer.CustomerName,
+            Area = customer.Area,
+            MonthLabel = monthStart.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+            BillNetAmount = invoiceTotals?.Net ?? 0m,
+            BillPaidAmount = invoiceTotals?.Paid ?? 0m,
+            BillBalanceAmount = invoiceTotals?.Balance ?? 0m,
+            CustomerAdvanceBalance = advance,
+            InvoiceCount = invoiceTotals?.Count ?? 0,
+            PaymentDate = DateTime.Now,
+            Amount = invoiceTotals is { Balance: > 0 } ? invoiceTotals.Balance : 0m,
+            PaymentMethods = paymentMethods,
+            Payments = payments
+        };
+    }
+
+    private async Task<string> NextMonthlyPaymentNoAsync(CancellationToken ct)
+    {
+        var paymentNo = $"MBP-{DateTime.Now:yyyyMMddHHmmssfff}";
+        while (await _db.CustomerPayments.AnyAsync(x => x.PaymentNo == paymentNo, ct))
+            paymentNo = $"MBP-{DateTime.Now:yyyyMMddHHmmssfff}-{Random.Shared.Next(10, 99)}";
+        return paymentNo;
     }
 
     private async Task<List<BillSummaryCustomerRowViewModel>> LoadMonthlyCustomersAsync(
