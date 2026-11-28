@@ -27,6 +27,7 @@ public sealed class BillSummaryViewModel
 public sealed class PrintBillLineViewModel
 {
     public string Label { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
     public decimal Amount { get; set; }
     public bool IsCredit { get; set; }
 }

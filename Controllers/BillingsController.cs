@@ -207,6 +207,7 @@ public class BillingsController : Controller
                 {
                     d.ProductName,
                     d.ProductCode,
+                    d.Quantity,
                     d.LineTotal,
                     d.DeliveryCharges
                 })
@@ -221,6 +222,7 @@ public class BillingsController : Controller
                 {
                     d.ProductName,
                     d.ProductCode,
+                    d.Quantity,
                     d.LineTotal,
                     d.DeliveryCharges
                 })
@@ -237,6 +239,7 @@ public class BillingsController : Controller
             .Select(g => new PrintBillLineViewModel
             {
                 Label = g.Key,
+                Quantity = g.Sum(x => x.Quantity),
                 Amount = g.Sum(x => x.LineTotal + Math.Max(0, x.DeliveryCharges)),
                 IsCredit = false
             })
