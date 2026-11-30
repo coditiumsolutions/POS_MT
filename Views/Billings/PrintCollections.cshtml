@@ -1,0 +1,202 @@
+@model CollectionsPageViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Collections Report";
+    var monthLabel = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(Model.Month);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] — @monthLabel @Model.Year</title>
+    <style>
+        :root {
+            --ink: #0f172a;
+            --muted: #64748b;
+            --line: #cbd5e1;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: "Segoe UI", Arial, sans-serif;
+            color: var(--ink);
+            margin: 0;
+            background: #e2e8f0;
+        }
+
+        .toolbar {
+            width: 210mm;
+            margin: 12px auto 0;
+            display: flex;
+            gap: 0.5rem;
+            justify-content: flex-end;
+            align-items: center;
+        }
+
+        .toolbar a,
+        .toolbar button {
+            border: 1px solid #94a3b8;
+            background: #0f172a;
+            color: #fff;
+            border-radius: 4px;
+            padding: 0.4rem 0.9rem;
+            font-size: 0.875rem;
+            cursor: pointer;
+            text-decoration: none;
+        }
+
+        .toolbar a.secondary,
+        .toolbar button.secondary {
+            background: #fff;
+            color: #0f172a;
+        }
+
+        .toolbar-hint {
+            width: 210mm;
+            margin: 0.35rem auto 0;
+            color: var(--muted);
+            font-size: 0.75rem;
+            text-align: right;
+        }
+
+        .sheet {
+            width: 210mm;
+            min-height: 297mm;
+            margin: 12px auto 24px;
+            padding: 10mm 12mm 12mm;
+            background: #fff;
+            box-shadow: 0 1px 8px rgba(15, 23, 42, 0.12);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.35rem;
+        }
+
+        .sub {
+            margin-top: 0.2rem;
+            color: var(--muted);
+            font-size: 0.9rem;
+        }
+
+        .summary {
+            display: flex;
+            gap: 1.25rem;
+            flex-wrap: wrap;
+            margin: 0.85rem 0 1rem;
+            font-size: 0.9rem;
+        }
+
+        .summary strong { font-weight: 700; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.9rem;
+        }
+
+        th, td {
+            border-bottom: 1px solid var(--line);
+            padding: 0.4rem 0.35rem;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        th {
+            border-bottom: 2px solid var(--ink);
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+        }
+
+        td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+        tfoot td { font-weight: 700; border-bottom: 0; border-top: 2px solid var(--ink); }
+        .empty { color: var(--muted); text-align: center; padding: 1.5rem 0; }
+
+        @@media print {
+            body { background: #fff; }
+            .toolbar, .toolbar-hint { display: none !important; }
+            .sheet {
+                box-shadow: none;
+                margin: 0;
+                width: 100%;
+                min-height: auto;
+                padding: 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <a class="secondary"
+           asp-action="Collections"
+           asp-route-month="@Model.Month"
+           asp-route-year="@Model.Year"
+           asp-route-searchCustomer="@Model.SearchCustomer">Back</a>
+        <button type="button" class="secondary" onclick="window.print()" title="Open print dialog and choose Save as PDF">Save PDF</button>
+        <button type="button" onclick="window.print()">Print</button>
+    </div>
+    <p class="toolbar-hint">Tip: click <strong>Save PDF</strong>, then choose <em>Save as PDF</em> (or Microsoft Print to PDF) as the printer.</p>
+
+    <div class="sheet">
+        <h1>Collections Report</h1>
+        <div class="sub">
+            @monthLabel @Model.Year
+            @if (!string.IsNullOrWhiteSpace(Model.SearchCustomer))
+            {
+                <span>· Filter: @Model.SearchCustomer</span>
+            }
+        </div>
+
+        <div class="summary">
+            <div>Customers: <strong>@Model.Rows.Count</strong></div>
+            <div>Total Due: <strong>@Model.TotalDue.ToString("N2")</strong></div>
+            <div>Total Paid: <strong>@Model.TotalPaid.ToString("N2")</strong></div>
+            <div>Balance: <strong>@Model.TotalBalance.ToString("N2")</strong></div>
+        </div>
+
+        @if (Model.Rows.Count == 0)
+        {
+            <div class="empty">No monthly collections found for @monthLabel @Model.Year.</div>
+        }
+        else
+        {
+            <table>
+                <thead>
+                    <tr>
+                        <th>Customers</th>
+                        <th>Area</th>
+                        <th>Mobile</th>
+                        <th class="num">Total Due</th>
+                        <th class="num">Total Paid</th>
+                        <th class="num">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr>
+                        <td>@row.CustomerName</td>
+                        <td>@(string.IsNullOrWhiteSpace(row.Area) ? "—" : row.Area)</td>
+                        <td>@(string.IsNullOrWhiteSpace(row.MobileNo) ? "—" : row.MobileNo)</td>
+                        <td class="num">@row.TotalDue.ToString("N2")</td>
+                        <td class="num">@row.TotalPaid.ToString("N2")</td>
+                        <td class="num">@row.Balance.ToString("N2")</td>
+                    </tr>
+                }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3">Total</td>
+                        <td class="num">@Model.TotalDue.ToString("N2")</td>
+                        <td class="num">@Model.TotalPaid.ToString("N2")</td>
+                        <td class="num">@Model.TotalBalance.ToString("N2")</td>
+                    </tr>
+                </tfoot>
+            </table>
+        }
+    </div>
+</body>
+</html>

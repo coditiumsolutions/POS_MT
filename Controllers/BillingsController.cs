@@ -95,6 +95,22 @@ public class BillingsController : Controller
     }
 
     [HttpGet]
+    public async Task<IActionResult> Collections(int? month, int? year, string? searchCustomer, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        ViewData["Title"] = "Collections";
+        return View(await BuildCollectionsPageAsync(month, year, searchCustomer, ct));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> PrintCollections(int? month, int? year, string? searchCustomer, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        ViewData["Title"] = "Collections Report";
+        return View(await BuildCollectionsPageAsync(month, year, searchCustomer, ct));
+    }
+
+    [HttpGet]
     public async Task<IActionResult> RecoverableAmount(int? month, int? year, CancellationToken ct = default)
     {
         EnsureBillingsNav();
@@ -495,6 +511,87 @@ public class BillingsController : Controller
             month = model.Month,
             year = model.Year
         });
+    }
+
+    private async Task<CollectionsPageViewModel> BuildCollectionsPageAsync(
+        int? month,
+        int? year,
+        string? searchCustomer,
+        CancellationToken ct)
+    {
+        var now = DateTime.Now;
+        var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
+        var selectedYear = year is >= 2020 and <= 2100 ? year.Value : now.Year;
+        var monthStart = new DateTime(selectedYear, selectedMonth, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+        var search = string.IsNullOrWhiteSpace(searchCustomer) ? null : searchCustomer.Trim();
+
+        var raw = await (
+            from inv in _db.SalesInvoices.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on inv.CustomerUid equals c.Uid
+            where inv.CustomerUid != null
+                  && inv.InvoiceStatus != "Cancelled"
+                  && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
+                  && inv.InvoiceStatus != WastageController.WastageStatus
+                  && inv.Remarks != null
+                  && inv.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
+                  && inv.InvoiceDate >= monthStart
+                  && inv.InvoiceDate < monthEndExclusive
+                  && c.IsActive
+                  && c.CustomerCode != "C001"
+                  && !c.CustomerName.Contains("Walk-in")
+                  && !c.CustomerName.Contains("Walk-In")
+                  && !c.CustomerName.Contains("Walk In")
+            select new
+            {
+                CustomerUid = c.Uid,
+                c.CustomerCode,
+                c.CustomerName,
+                c.Area,
+                c.MobileNo,
+                inv.NetAmount,
+                inv.PaidAmount,
+                inv.BalanceAmount
+            })
+            .ToListAsync(ct);
+
+        var rows = raw
+            .GroupBy(x => new { x.CustomerUid, x.CustomerCode, x.CustomerName, x.Area, x.MobileNo })
+            .Select(g => new CollectionsRowViewModel
+            {
+                CustomerUid = g.Key.CustomerUid,
+                CustomerName = g.Key.CustomerName,
+                Area = g.Key.Area,
+                MobileNo = g.Key.MobileNo,
+                TotalDue = g.Sum(x => x.NetAmount),
+                TotalPaid = g.Sum(x => x.PaidAmount),
+                Balance = g.Sum(x => x.BalanceAmount)
+            })
+            .OrderBy(x => x.CustomerName)
+            .ToList();
+
+        if (search is not null)
+        {
+            rows = rows
+                .Where(x =>
+                    x.CustomerName.Contains(search, StringComparison.OrdinalIgnoreCase)
+                    || (!string.IsNullOrWhiteSpace(x.Area) && x.Area.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    || (!string.IsNullOrWhiteSpace(x.MobileNo) && x.MobileNo.Contains(search, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+
+        return new CollectionsPageViewModel
+        {
+            Month = selectedMonth,
+            Year = selectedYear,
+            SearchCustomer = search,
+            Months = BuildMonthOptions(selectedMonth),
+            Years = BuildYearOptions(selectedYear, now.Year),
+            Rows = rows,
+            TotalDue = rows.Sum(x => x.TotalDue),
+            TotalPaid = rows.Sum(x => x.TotalPaid),
+            TotalBalance = rows.Sum(x => x.Balance)
+        };
     }
 
     private async Task<CollectPaymentFormViewModel?> BuildCollectPaymentFormAsync(

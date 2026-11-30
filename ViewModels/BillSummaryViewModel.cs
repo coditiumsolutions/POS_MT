@@ -134,6 +134,30 @@ public sealed class RecoverableAmountPageViewModel
     public List<RecoverableAmountRowViewModel> Rows { get; set; } = [];
 }
 
+public sealed class CollectionsRowViewModel
+{
+    public int CustomerUid { get; set; }
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Area { get; set; }
+    public string? MobileNo { get; set; }
+    public decimal TotalDue { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal Balance { get; set; }
+}
+
+public sealed class CollectionsPageViewModel
+{
+    public int Month { get; set; }
+    public int Year { get; set; }
+    public string? SearchCustomer { get; set; }
+    public List<SelectListItem> Months { get; set; } = [];
+    public List<SelectListItem> Years { get; set; } = [];
+    public decimal TotalDue { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal TotalBalance { get; set; }
+    public List<CollectionsRowViewModel> Rows { get; set; } = [];
+}
+
 public sealed class PrintBillViewModel
 {
     public int CustomerUid { get; set; }
