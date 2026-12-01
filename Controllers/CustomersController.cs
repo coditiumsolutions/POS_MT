@@ -166,7 +166,7 @@ public class CustomersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    public async Task<IActionResult> Details(int id, CancellationToken ct)
+    public async Task<IActionResult> Details(int id, string? tab = null, CancellationToken ct = default)
     {
         EnsureCustomersNav();
         await _advance.EnsureSchemaAsync(ct);
@@ -179,6 +179,8 @@ public class CustomersController : Controller
         await _db.SaveChangesAsync(ct);
 
         await PopulateCustomerDetailsExtrasAsync(id, ct);
+        if (!string.IsNullOrWhiteSpace(tab))
+            ViewBag.OpenTab = tab.Trim();
         return View(entity);
     }
 
@@ -196,7 +198,7 @@ public class CustomersController : Controller
         CancellationToken ct)
     {
         EnsureCustomersNav();
-        TempData["OpenTab"] = "current-bills";
+        TempData["OpenTab"] = "overview";
 
         var customer = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.Uid == id, ct);
         if (customer is null)
@@ -393,87 +395,52 @@ public class CustomersController : Controller
 
         if (amount <= 0)
         {
-            TempData["Error"] = "Opening / previous balance amount must be greater than zero.";
-            TempData["OpenTab"] = "arrears";
+            TempData["Error"] = "Arrears amount must be greater than zero.";
+            TempData["OpenTab"] = "arrears-advance";
             return RedirectToAction(nameof(Details), new { id });
         }
 
         if (CustomerClassification.IsWalkIn(customer.CustomerCode, customer.CustomerName))
         {
-            TempData["Error"] = "Cannot post previous balance for the walk-in customer.";
-            TempData["OpenTab"] = "arrears";
+            TempData["Error"] = "Cannot post arrears for the walk-in customer.";
+            TempData["OpenTab"] = "arrears-advance";
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        var invoiceDate = (asOfDate ?? DateTime.Today).Date;
+        var asOf = (asOfDate ?? DateTime.Today).Date;
         var notePart = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        var remarks = notePart is null
-            ? $"{CustomerClassification.OpeningBalanceRemarkPrefix} as of {invoiceDate:yyyy-MM-dd}"
-            : $"{CustomerClassification.OpeningBalanceRemarkPrefix} as of {invoiceDate:yyyy-MM-dd}: {notePart}";
-        if (remarks.Length > 500)
-            remarks = remarks[..500];
-
-        int? userUid = null;
-        if (int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedUserId))
-            userUid = parsedUserId;
-        var userName = User.Identity?.Name;
-
-        var invoiceNo = $"OB-{DateTime.Now:yyyyMMddHHmmss}";
-        while (await _db.SalesInvoices.AnyAsync(x => x.InvoiceNo == invoiceNo, ct))
-            invoiceNo = $"OB-{DateTime.Now:yyyyMMddHHmmss}-{Random.Shared.Next(10, 99)}";
-
-        var invoice = new SalesInvoice
-        {
-            InvoiceNo = invoiceNo,
-            InvoiceDate = invoiceDate,
-            CustomerUid = customer.Uid,
-            UserUid = userUid,
-            UserName = userName,
-            SubTotal = amount,
-            DiscountAmount = 0,
-            TaxAmount = 0,
-            OtherCharges = 0,
-            NetAmount = amount,
-            PaidAmount = 0,
-            BalanceAmount = amount,
-            PaymentStatus = "Unpaid",
-            InvoiceStatus = "Completed",
-            Remarks = remarks,
-            CreatedDate = DateTime.Now
-        };
 
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            _db.SalesInvoices.Add(invoice);
-            customer.OpeningBalance = amount;
+            customer.ArrearsBalance += amount;
+            var offset = _advance.NetArrearsAndAdvance(customer);
             customer.UpdatedDate = DateTime.Now;
             await _db.SaveChangesAsync(ct);
-
-            var applied = await _advance.AutoApplyAdvanceFifoAsync(customer.Uid, userUid, terminalUid: null, ct);
-            await _db.SaveChangesAsync(ct);
-            await _audit.WriteAsync("Create", "SalesInvoices", invoice.Uid.ToString(),
-                $"Opening/previous balance invoice {invoice.InvoiceNo} for {customer.CustomerCode}: {amount:N2}" +
-                (applied > 0 ? $"; advance applied {applied:N2}" : ""), ct);
+            await _audit.WriteAsync("Update", "Customers", customer.Uid.ToString(),
+                $"Arrears +{amount:N2} for {customer.CustomerCode} as of {asOf:yyyy-MM-dd}" +
+                (notePart is null ? "" : $": {notePart}") +
+                (offset > 0 ? $"; offset against advance {offset:N2}" : "") +
+                $"; arrears {customer.ArrearsBalance:N2}, advance {customer.AdvanceBalance:N2}", ct);
             await tx.CommitAsync(ct);
 
-            TempData["Success"] = applied > 0
-                ? $"Previous balance {amount:N2} posted as {invoice.InvoiceNo}. Advance cleared {applied:N2} against dues."
-                : $"Previous balance {amount:N2} posted as unpaid invoice {invoice.InvoiceNo}.";
-            TempData["OpenTab"] = "arrears";
+            TempData["Success"] = offset > 0
+                ? $"Arrears {amount:N2} posted. Offset {offset:N2} against advance. Arrears {customer.ArrearsBalance:N2}, Advance {customer.AdvanceBalance:N2}."
+                : $"Arrears {amount:N2} posted. Arrears {customer.ArrearsBalance:N2}, Advance {customer.AdvanceBalance:N2}.";
+            TempData["OpenTab"] = "arrears-advance";
         }
         catch (Exception ex)
         {
             await tx.RollbackAsync(ct);
-            TempData["Error"] = $"Could not post previous balance: {ex.Message}";
-            TempData["OpenTab"] = "arrears";
+            TempData["Error"] = $"Could not post arrears: {ex.Message}";
+            TempData["OpenTab"] = "arrears-advance";
         }
 
         return RedirectToAction(nameof(Details), new { id });
     }
 
     /// <summary>
-    /// Posts customer advance credit. Excess also clears oldest unpaid dues (FIFO).
+    /// Posts customer advance credit and nets simply against arrears (no invoice FIFO).
     /// </summary>
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -487,21 +454,21 @@ public class CustomersController : Controller
         EnsureCustomersNav();
         await _advance.EnsureSchemaAsync(ct);
 
-        var customer = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.Uid == id, ct);
+        var customer = await _db.Customers.FirstOrDefaultAsync(x => x.Uid == id, ct);
         if (customer is null)
             return NotFound();
 
         if (amount <= 0)
         {
             TempData["Error"] = "Advance amount must be greater than zero.";
-            TempData["OpenTab"] = "advance";
+            TempData["OpenTab"] = "arrears-advance";
             return RedirectToAction(nameof(Details), new { id });
         }
 
         if (CustomerClassification.IsWalkIn(customer.CustomerCode, customer.CustomerName))
         {
             TempData["Error"] = "Cannot post advance for the walk-in customer.";
-            TempData["OpenTab"] = "advance";
+            TempData["OpenTab"] = "arrears-advance";
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -539,24 +506,25 @@ public class CustomersController : Controller
         {
             _db.CustomerPayments.Add(payment);
             await _advance.ApplyNewPaymentAsync(payment, ct);
-            var appliedToDues = await _advance.AutoApplyAdvanceFifoAsync(id, userUid, terminalUid: null, ct);
+            var offset = _advance.NetArrearsAndAdvance(customer);
+            customer.UpdatedDate = DateTime.Now;
             await _db.SaveChangesAsync(ct);
             await _audit.WriteAsync("Payment", "CustomerPayments", payment.Uid.ToString(),
                 $"Advance {payment.PaymentNo} for {customer.CustomerCode}: {amount:N2}" +
-                (appliedToDues > 0 ? $"; applied to dues {appliedToDues:N2}" : ""), ct);
+                (offset > 0 ? $"; offset against arrears {offset:N2}" : "") +
+                $"; arrears {customer.ArrearsBalance:N2}, advance {customer.AdvanceBalance:N2}", ct);
             await tx.CommitAsync(ct);
 
-            var balance = await _advance.GetAdvanceBalanceAsync(id, ct);
-            TempData["Success"] = appliedToDues > 0
-                ? $"Advance {amount:N2} posted. Applied {appliedToDues:N2} to unpaid dues; remaining advance credit {balance:N2}."
-                : $"Advance {amount:N2} posted. Advance credit now {balance:N2}.";
-            TempData["OpenTab"] = "advance";
+            TempData["Success"] = offset > 0
+                ? $"Advance {amount:N2} posted. Offset {offset:N2} against arrears. Arrears {customer.ArrearsBalance:N2}, Advance {customer.AdvanceBalance:N2}."
+                : $"Advance {amount:N2} posted. Arrears {customer.ArrearsBalance:N2}, Advance {customer.AdvanceBalance:N2}.";
+            TempData["OpenTab"] = "arrears-advance";
         }
         catch (Exception ex)
         {
             await tx.RollbackAsync(ct);
             TempData["Error"] = $"Could not post advance: {ex.Message}";
-            TempData["OpenTab"] = "advance";
+            TempData["OpenTab"] = "arrears-advance";
         }
 
         return RedirectToAction(nameof(Details), new { id });
@@ -564,48 +532,8 @@ public class CustomersController : Controller
 
     private async Task PopulateCustomerDetailsExtrasAsync(int customerUid, CancellationToken ct)
     {
-        var unpaid = await _db.SalesInvoices.AsNoTracking()
-            .Where(x => x.CustomerUid == customerUid
-                        && x.InvoiceStatus != "Cancelled"
-                        && x.BalanceAmount > 0)
-            .OrderBy(x => x.InvoiceDate)
-            .ThenBy(x => x.Uid)
-            .Select(x => new
-            {
-                x.Uid,
-                x.InvoiceNo,
-                x.InvoiceDate,
-                x.BalanceAmount,
-                x.Remarks
-            })
-            .ToListAsync(ct);
-
-        ViewBag.OutstandingDues = unpaid.Sum(x => x.BalanceAmount);
-        ViewBag.UnpaidInvoices = unpaid
-            .Select(x => new CustomerUnpaidInvoiceRowViewModel
-            {
-                Uid = x.Uid,
-                InvoiceNo = x.InvoiceNo,
-                InvoiceDate = x.InvoiceDate,
-                BalanceAmount = x.BalanceAmount,
-                Label = CustomerClassification.GetSalesTypeLabel("", "", x.Remarks)
-            })
-            .ToList();
-
-        var today = DateTime.Today;
-        var currentMonthStart = new DateTime(today.Year, today.Month, 1);
-        var nextMonthStart = currentMonthStart.AddMonths(1);
-        var previousMonthStart = currentMonthStart.AddMonths(-1);
-
-        // Monthly Supply uses one invoice per month (InvoiceDate = month start) with daily EntryDate lines.
-        // Expand those into day rows so Current/Previous Month tabs show every bill day.
-        ViewBag.CurrentMonthBills = await BuildCustomerBillRowsAsync(
-            customerUid, currentMonthStart, today, ct);
-        ViewBag.PreviousMonthBills = await BuildCustomerBillRowsAsync(
-            customerUid, previousMonthStart, currentMonthStart.AddDays(-1), ct);
-
-        ViewBag.CurrentMonthLabel = currentMonthStart.ToString("MMMM yyyy");
-        ViewBag.PreviousMonthLabel = previousMonthStart.ToString("MMMM yyyy");
+        await _advance.EnsureSchemaAsync(ct);
+        ViewBag.ArrearsAmount = await _advance.GetArrearsBalanceAsync(customerUid, ct);
     }
 
     private async Task<List<CustomerBillHistoryRowViewModel>> BuildCustomerBillRowsAsync(

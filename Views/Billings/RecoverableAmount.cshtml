@@ -1,15 +1,15 @@
 @model RecoverableAmountPageViewModel
 @{
-    ViewData["Title"] = "Recoverable Amount";
+    ViewData["Title"] = "Invoices";
     var monthLabel = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(Model.Month);
 }
 
 <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
     <div>
-        <h1 class="page-heading mb-1">Recoverable Amount</h1>
-        <p class="text-muted mb-0">Unpaid monthly supply balances for the selected month and year.</p>
+        <h1 class="page-heading mb-1">Invoices</h1>
+        <p class="text-muted mb-0">All customers — open one to see invoices for the selected month and year.</p>
     </div>
-    <div class="fw-semibold">Total recoverable: @Model.TotalRecoverable.ToString("N2")</div>
+    <div class="fw-semibold">Total balance: @Model.TotalRecoverable.ToString("N2")</div>
 </div>
 
 <form method="get" asp-action="RecoverableAmount" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
@@ -43,7 +43,7 @@
     </div>
     <div class="col-md-4 col-sm-6">
         <div class="border rounded px-2 py-2 h-100 report-metric report-metric--amount">
-            <div class="small mb-0">Total Recoverable</div>
+            <div class="small mb-0">Total Balance</div>
             <div class="fs-5 fw-semibold mb-0">@Model.TotalRecoverable.ToString("N2")</div>
         </div>
     </div>
@@ -60,7 +60,7 @@
                 <th class="text-end">Invoices</th>
                 <th class="text-end">Net</th>
                 <th class="text-end">Paid</th>
-                <th class="text-end">Recoverable</th>
+                <th class="text-end">Balance</th>
                 <th style="width:9rem;"></th>
             </tr>
         </thead>
@@ -77,15 +77,11 @@
                 <td class="text-end">@row.PaidAmount.ToString("N2")</td>
                 <td class="text-end fw-semibold">@row.RecoverableAmount.ToString("N2")</td>
                 <td class="text-end text-nowrap">
-                    <a class="btn btn-sm btn-success"
-                       asp-action="CollectPayment"
+                    <a class="btn btn-sm btn-outline-primary"
+                       asp-action="CustomerInvoices"
                        asp-route-customerUid="@row.CustomerUid"
                        asp-route-month="@Model.Month"
-                       asp-route-year="@Model.Year">Pay</a>
-                    <a class="btn btn-sm btn-outline-secondary"
-                       asp-controller="Customers"
-                       asp-action="Details"
-                       asp-route-id="@row.CustomerUid">View</a>
+                       asp-route-year="@Model.Year">Open</a>
                 </td>
             </tr>
         }
@@ -106,7 +102,7 @@
     </table>
     @if (Model.Rows.Count == 0)
     {
-        <div class="text-muted text-center py-3">No recoverable monthly balances for @monthLabel @Model.Year.</div>
+        <div class="text-muted text-center py-3">No customers found.</div>
     }
 </div>
 
@@ -120,7 +116,7 @@
                 paging: true,
                 pageLength: 25,
                 lengthMenu: [10, 25, 50, 100],
-                order: [[7, 'desc']],
+                order: [[0, 'asc']],
                 info: true,
                 searching: true,
                 autoWidth: false,

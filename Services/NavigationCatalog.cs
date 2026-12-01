@@ -62,10 +62,9 @@ public static class NavigationCatalog
         new("Billings", "Billings",
         [
             new("Bill Summary", "Billings", "BillSummary", IconClass: "bi-receipt-cutoff"),
-            new("Collect Payment", "Billings", "CollectPayment", IconClass: "bi-cash-stack"),
             new("Collections", "Billings", "Collections", IconClass: "bi-list-check"),
-            new("Advance Amount", "Billings", "AdvanceAmount", IconClass: "bi-cash-coin"),
-            new("Recoverable Amount", "Billings", "RecoverableAmount", IconClass: "bi-wallet2")
+            new("Add Balance", "Billings", "AdvanceAmount", IconClass: "bi-cash-coin"),
+            new("Invoices", "Billings", "RecoverableAmount", IconClass: "bi-wallet2")
         ]),
         new("AllModules", "All Modules",
         [

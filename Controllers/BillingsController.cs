@@ -65,17 +65,17 @@ public class BillingsController : Controller
     public async Task<IActionResult> AdvanceAmount(CancellationToken ct = default)
     {
         EnsureBillingsNav();
-        ViewData["Title"] = "Advance Amount";
+        await _advance.EnsureSchemaAsync(ct);
+        ViewData["Title"] = "Balance Amount";
 
         var rows = await _db.Customers.AsNoTracking()
             .Where(x => x.IsActive
-                        && x.AdvanceBalance > 0
                         && x.CustomerCode != "C001"
                         && !x.CustomerName.Contains("Walk-in")
                         && !x.CustomerName.Contains("Walk-In")
                         && !x.CustomerName.Contains("Walk In"))
-            .OrderByDescending(x => x.AdvanceBalance)
-            .ThenBy(x => x.CustomerName)
+            .OrderBy(x => x.CustomerName)
+            .ThenBy(x => x.CustomerCode)
             .Select(x => new AdvanceAmountRowViewModel
             {
                 Uid = x.Uid,
@@ -83,14 +83,16 @@ public class BillingsController : Controller
                 CustomerName = x.CustomerName,
                 Area = x.Area,
                 MobileNo = x.MobileNo,
-                AdvanceBalance = x.AdvanceBalance
+                AdvanceBalance = x.AdvanceBalance,
+                ArrearsBalance = x.ArrearsBalance
             })
             .ToListAsync(ct);
 
         return View(new AdvanceAmountPageViewModel
         {
             Rows = rows,
-            TotalAdvance = rows.Sum(x => x.AdvanceBalance)
+            TotalAdvance = rows.Sum(x => x.AdvanceBalance),
+            TotalArrears = rows.Sum(x => x.ArrearsBalance)
         });
     }
 
@@ -114,7 +116,7 @@ public class BillingsController : Controller
     public async Task<IActionResult> RecoverableAmount(int? month, int? year, CancellationToken ct = default)
     {
         EnsureBillingsNav();
-        ViewData["Title"] = "Recoverable Amount";
+        ViewData["Title"] = "Invoices";
 
         var now = DateTime.Now;
         var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
@@ -122,53 +124,60 @@ public class BillingsController : Controller
         var monthStart = new DateTime(selectedYear, selectedMonth, 1);
         var monthEndExclusive = monthStart.AddMonths(1);
 
-        var raw = await (
-            from inv in _db.SalesInvoices.AsNoTracking()
-            join c in _db.Customers.AsNoTracking() on inv.CustomerUid equals c.Uid
-            where inv.CustomerUid != null
-                  && inv.InvoiceStatus != "Cancelled"
-                  && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
-                  && inv.InvoiceStatus != WastageController.WastageStatus
-                  && inv.Remarks != null
-                  && inv.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
-                  && inv.InvoiceDate >= monthStart
-                  && inv.InvoiceDate < monthEndExclusive
-                  && inv.BalanceAmount > 0
-                  && c.IsActive
-                  && c.CustomerCode != "C001"
-                  && !c.CustomerName.Contains("Walk-in")
-                  && !c.CustomerName.Contains("Walk-In")
-                  && !c.CustomerName.Contains("Walk In")
-            select new
+        var customers = await _db.Customers.AsNoTracking()
+            .Where(c => c.IsActive
+                        && c.CustomerCode != "C001"
+                        && !c.CustomerName.Contains("Walk-in")
+                        && !c.CustomerName.Contains("Walk-In")
+                        && !c.CustomerName.Contains("Walk In"))
+            .Select(c => new
             {
-                CustomerUid = c.Uid,
+                c.Uid,
                 c.CustomerCode,
                 c.CustomerName,
                 c.Area,
-                c.MobileNo,
-                inv.NetAmount,
-                inv.PaidAmount,
-                inv.BalanceAmount
+                c.MobileNo
             })
+            .OrderBy(c => c.CustomerName)
+            .ThenBy(c => c.CustomerCode)
             .ToListAsync(ct);
 
-        var rows = raw
-            .GroupBy(x => new { x.CustomerUid, x.CustomerCode, x.CustomerName, x.Area, x.MobileNo })
-            .Select(g => new RecoverableAmountRowViewModel
+        var invoiceAgg = await _db.SalesInvoices.AsNoTracking()
+            .Where(inv => inv.CustomerUid != null
+                          && inv.InvoiceStatus != "Cancelled"
+                          && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
+                          && inv.InvoiceStatus != WastageController.WastageStatus
+                          && inv.InvoiceDate >= monthStart
+                          && inv.InvoiceDate < monthEndExclusive)
+            .GroupBy(inv => inv.CustomerUid!.Value)
+            .Select(g => new
             {
-                CustomerUid = g.Key.CustomerUid,
-                CustomerCode = g.Key.CustomerCode,
-                CustomerName = g.Key.CustomerName,
-                Area = g.Key.Area,
-                MobileNo = g.Key.MobileNo,
+                CustomerUid = g.Key,
                 InvoiceCount = g.Count(),
                 NetAmount = g.Sum(x => x.NetAmount),
                 PaidAmount = g.Sum(x => x.PaidAmount),
                 RecoverableAmount = g.Sum(x => x.BalanceAmount)
             })
-            .OrderByDescending(x => x.RecoverableAmount)
-            .ThenBy(x => x.CustomerName)
-            .ToList();
+            .ToListAsync(ct);
+
+        var aggByCustomer = invoiceAgg.ToDictionary(x => x.CustomerUid);
+
+        var rows = customers.Select(c =>
+        {
+            aggByCustomer.TryGetValue(c.Uid, out var agg);
+            return new RecoverableAmountRowViewModel
+            {
+                CustomerUid = c.Uid,
+                CustomerCode = c.CustomerCode,
+                CustomerName = c.CustomerName,
+                Area = c.Area,
+                MobileNo = c.MobileNo,
+                InvoiceCount = agg?.InvoiceCount ?? 0,
+                NetAmount = agg?.NetAmount ?? 0m,
+                PaidAmount = agg?.PaidAmount ?? 0m,
+                RecoverableAmount = agg?.RecoverableAmount ?? 0m
+            };
+        }).ToList();
 
         return View(new RecoverableAmountPageViewModel
         {
@@ -180,6 +189,109 @@ public class BillingsController : Controller
             TotalRecoverable = rows.Sum(x => x.RecoverableAmount),
             TotalNet = rows.Sum(x => x.NetAmount),
             TotalPaid = rows.Sum(x => x.PaidAmount)
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> CustomerInvoices(int customerUid, int? month, int? year, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+
+        if (customerUid <= 0)
+            return BadRequest("Customer is required.");
+
+        var customer = await _db.Customers.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Uid == customerUid && x.IsActive, ct);
+        if (customer is null)
+            return NotFound();
+
+        var now = DateTime.Now;
+        var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
+        var selectedYear = year is >= 2020 and <= 2100 ? year.Value : now.Year;
+        var monthStart = new DateTime(selectedYear, selectedMonth, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+
+        ViewData["Title"] = $"Invoices — {customer.CustomerName}";
+
+        var invoices = await _db.SalesInvoices.AsNoTracking()
+            .Where(inv => inv.CustomerUid == customerUid
+                          && inv.InvoiceStatus != "Cancelled"
+                          && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
+                          && inv.InvoiceStatus != WastageController.WastageStatus
+                          && inv.InvoiceDate >= monthStart
+                          && inv.InvoiceDate < monthEndExclusive)
+            .OrderByDescending(inv => inv.InvoiceDate)
+            .ThenByDescending(inv => inv.Uid)
+            .Select(inv => new CustomerInvoiceRowViewModel
+            {
+                Uid = inv.Uid,
+                InvoiceNo = inv.InvoiceNo,
+                InvoiceDate = inv.InvoiceDate,
+                InvoiceStatus = inv.InvoiceStatus,
+                PaymentStatus = inv.PaymentStatus,
+                NetAmount = inv.NetAmount,
+                PaidAmount = inv.PaidAmount,
+                BalanceAmount = inv.BalanceAmount,
+                Remarks = inv.Remarks
+            })
+            .ToListAsync(ct);
+
+        var invoiceIds = invoices.Select(x => x.Uid).ToList();
+        if (invoiceIds.Count > 0)
+        {
+            var detailRows = await _db.SalesInvoiceDetails.AsNoTracking()
+                .Where(d => invoiceIds.Contains(d.SalesInvoiceUid))
+                .OrderBy(d => d.Uid)
+                .Select(d => new
+                {
+                    d.SalesInvoiceUid,
+                    d.ProductCode,
+                    d.ProductName,
+                    d.Quantity,
+                    d.UnitPrice,
+                    d.DeliveryCharges,
+                    d.LineTotal,
+                    d.Remarks
+                })
+                .ToListAsync(ct);
+
+            var linesByInvoice = detailRows
+                .GroupBy(d => d.SalesInvoiceUid)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(d => new CustomerInvoiceDetailLineViewModel
+                    {
+                        ProductCode = d.ProductCode ?? string.Empty,
+                        ProductName = string.IsNullOrWhiteSpace(d.ProductName) ? (d.ProductCode ?? "Item") : d.ProductName!,
+                        Quantity = d.Quantity,
+                        UnitPrice = d.UnitPrice,
+                        DeliveryCharges = d.DeliveryCharges,
+                        LineTotal = d.LineTotal,
+                        EntryDate = TryParseEntryDateLabel(d.Remarks)
+                    }).ToList());
+
+            foreach (var inv in invoices)
+            {
+                if (linesByInvoice.TryGetValue(inv.Uid, out var lines))
+                    inv.Lines = lines;
+            }
+        }
+
+        return View(new CustomerInvoicesPageViewModel
+        {
+            CustomerUid = customer.Uid,
+            CustomerCode = customer.CustomerCode,
+            CustomerName = customer.CustomerName,
+            Area = customer.Area,
+            MobileNo = customer.MobileNo,
+            Month = selectedMonth,
+            Year = selectedYear,
+            Months = BuildMonthOptions(selectedMonth),
+            Years = BuildYearOptions(selectedYear, now.Year),
+            Invoices = invoices,
+            TotalNet = invoices.Sum(x => x.NetAmount),
+            TotalPaid = invoices.Sum(x => x.PaidAmount),
+            TotalBalance = invoices.Sum(x => x.BalanceAmount)
         });
     }
 
@@ -264,18 +376,8 @@ public class BillingsController : Controller
 
         var productsTotal = productLines.Sum(x => x.Amount);
 
-        var arrears = await _db.SalesInvoices.AsNoTracking()
-            .Where(x => x.CustomerUid == customerUid
-                        && x.InvoiceStatus != "Cancelled"
-                        && x.InvoiceStatus != SalesReturnsController.ReturnStatus
-                        && x.InvoiceStatus != WastageController.WastageStatus
-                        && x.BalanceAmount > 0
-                        && (
-                            (x.Remarks != null
-                             && x.Remarks.StartsWith(CustomerClassification.OpeningBalanceRemarkPrefix))
-                            || x.InvoiceDate < monthStart
-                        ))
-            .SumAsync(x => (decimal?)x.BalanceAmount, ct) ?? 0m;
+        var arrears = await _advance.GetArrearsBalanceAsync(customerUid, ct);
+        if (arrears < 0) arrears = 0;
 
         var advance = await _advance.GetAdvanceBalanceAsync(customerUid, ct);
         if (advance < 0) advance = 0;
@@ -656,8 +758,16 @@ public class BillingsController : Controller
             .Select(x => new SelectListItem(x.PaymentName, x.Uid.ToString(CultureInfo.InvariantCulture)))
             .ToListAsync(ct);
 
+        var arrears = await _advance.GetArrearsBalanceAsync(customerUid, ct);
+        if (arrears < 0) arrears = 0;
+
         var advance = await _advance.GetAdvanceBalanceAsync(customerUid, ct);
         if (advance < 0) advance = 0;
+
+        var netBill = invoiceTotals?.Net ?? 0m;
+        var paid = invoiceTotals?.Paid ?? 0m;
+        // Balance Due = Net Bill + Arrears - Advance - Paid
+        var balanceDue = Math.Max(0, netBill + arrears - advance - paid);
 
         return new CollectPaymentFormViewModel
         {
@@ -668,14 +778,17 @@ public class BillingsController : Controller
             CustomerName = customer.CustomerName,
             Area = customer.Area,
             MonthLabel = monthStart.ToString("MMMM yyyy", CultureInfo.InvariantCulture),
-            BillNetAmount = invoiceTotals?.Net ?? 0m,
-            BillPaidAmount = invoiceTotals?.Paid ?? 0m,
-            BillBalanceAmount = invoiceTotals?.Balance ?? 0m,
+            BillNetAmount = netBill,
+            BillPaidAmount = paid,
+            BillBalanceAmount = balanceDue,
+            ArrearsAmount = arrears,
             CustomerAdvanceBalance = advance,
             InvoiceCount = invoiceTotals?.Count ?? 0,
             PaymentDate = DateTime.Now,
-            Amount = invoiceTotals is { Balance: > 0 } ? invoiceTotals.Balance : 0m,
+            Amount = balanceDue > 0 ? balanceDue : 0m,
             PaymentMethods = paymentMethods,
+            Months = BuildMonthOptions(month),
+            Years = BuildYearOptions(year, DateTime.Now.Year),
             Payments = payments
         };
     }
@@ -730,6 +843,16 @@ public class BillingsController : Controller
         for (var day = startDate.Date; day <= toInclusive.Date; day = day.AddDays(1))
             keys.Add($"{MonthlyEntryDatePrefix}{day:yyyy-MM-dd}");
         return keys;
+    }
+
+    private static string? TryParseEntryDateLabel(string? remarks)
+    {
+        if (string.IsNullOrWhiteSpace(remarks) || !remarks.StartsWith(MonthlyEntryDatePrefix, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var raw = remarks[MonthlyEntryDatePrefix.Length..].Trim();
+        if (raw.Length >= 10 && DateTime.TryParseExact(raw[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
+            return day.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture);
+        return null;
     }
 
     private static List<SelectListItem> BuildMonthOptions(int selectedMonth) =>

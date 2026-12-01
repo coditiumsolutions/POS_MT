@@ -26,6 +26,8 @@ public sealed class CustomerAdvanceService : ICustomerAdvanceService
             {
                 await EnsureSqliteColumnAsync("Customers", "AdvanceBalance",
                     "ALTER TABLE Customers ADD COLUMN AdvanceBalance REAL NOT NULL DEFAULT 0", cancellationToken);
+                await EnsureSqliteColumnAsync("Customers", "ArrearsBalance",
+                    "ALTER TABLE Customers ADD COLUMN ArrearsBalance REAL NOT NULL DEFAULT 0", cancellationToken);
                 await EnsureSqliteColumnAsync("CustomerPayments", "AppliedToInvoiceAmount",
                     "ALTER TABLE CustomerPayments ADD COLUMN AppliedToInvoiceAmount REAL NOT NULL DEFAULT 0", cancellationToken);
                 await EnsureSqliteColumnAsync("CustomerPayments", "BillingYear",
@@ -38,6 +40,31 @@ public sealed class CustomerAdvanceService : ICustomerAdvanceService
                 await _db.Database.ExecuteSqlRawAsync("""
                     IF COL_LENGTH(N'dbo.Customers', N'AdvanceBalance') IS NULL
                         ALTER TABLE dbo.Customers ADD [AdvanceBalance] DECIMAL(18, 2) NOT NULL CONSTRAINT DF_Customers_AdvanceBalance DEFAULT (0);
+                    """, cancellationToken);
+                await _db.Database.ExecuteSqlRawAsync("""
+                    IF COL_LENGTH(N'dbo.Customers', N'ArrearsBalance') IS NULL
+                        ALTER TABLE dbo.Customers ADD [ArrearsBalance] DECIMAL(18, 2) NOT NULL CONSTRAINT DF_Customers_ArrearsBalance DEFAULT (0);
+                    """, cancellationToken);
+                // Separate batch: SQL Server cannot reference a newly added column in the same batch as ALTER.
+                await _db.Database.ExecuteSqlRawAsync("""
+                    IF COL_LENGTH(N'dbo.Customers', N'ArrearsBalance') IS NOT NULL
+                       AND NOT EXISTS (
+                            SELECT 1 FROM dbo.Customers WHERE [ArrearsBalance] <> 0
+                       )
+                    BEGIN
+                        UPDATE c
+                        SET ArrearsBalance = ISNULL(ob.Total, 0)
+                        FROM dbo.Customers c
+                        OUTER APPLY (
+                            SELECT SUM(s.BalanceAmount) AS Total
+                            FROM dbo.SalesInvoices s
+                            WHERE s.CustomerUID = c.uid
+                              AND s.InvoiceStatus <> N'Cancelled'
+                              AND s.BalanceAmount > 0
+                              AND s.Remarks IS NOT NULL
+                              AND s.Remarks LIKE N'Opening Balance%'
+                        ) ob;
+                    END
                     """, cancellationToken);
                 await _db.Database.ExecuteSqlRawAsync("""
                     IF COL_LENGTH(N'dbo.CustomerPayments', N'AppliedToInvoiceAmount') IS NULL
@@ -68,6 +95,29 @@ public sealed class CustomerAdvanceService : ICustomerAdvanceService
             .Where(x => x.Uid == customerUid)
             .Select(x => x.AdvanceBalance)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<decimal> GetArrearsBalanceAsync(int customerUid, CancellationToken cancellationToken = default)
+    {
+        await EnsureSchemaAsync(cancellationToken);
+        return await _db.Customers.AsNoTracking()
+            .Where(x => x.Uid == customerUid)
+            .Select(x => x.ArrearsBalance)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public decimal NetArrearsAndAdvance(Customer customer)
+    {
+        if (customer.ArrearsBalance < 0) customer.ArrearsBalance = 0;
+        if (customer.AdvanceBalance < 0) customer.AdvanceBalance = 0;
+
+        var offset = Math.Min(customer.ArrearsBalance, customer.AdvanceBalance);
+        if (offset <= 0)
+            return 0m;
+
+        customer.ArrearsBalance -= offset;
+        customer.AdvanceBalance -= offset;
+        return offset;
     }
 
     public async Task ApplyNewPaymentAsync(CustomerPayment payment, CancellationToken cancellationToken = default)

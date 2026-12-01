@@ -8,6 +8,14 @@ public interface ICustomerAdvanceService
 
     Task<decimal> GetAdvanceBalanceAsync(int customerUid, CancellationToken cancellationToken = default);
 
+    Task<decimal> GetArrearsBalanceAsync(int customerUid, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Offsets arrears and advance against each other so only one side remains.
+    /// Returns the amount that was offset.
+    /// </summary>
+    decimal NetArrearsAndAdvance(Customer customer);
+
     /// <summary>
     /// Posts a new customer payment: unused amount increases advance;
     /// optional invoice link applies up to the due amount and updates invoice paid/balance.

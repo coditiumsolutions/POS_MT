@@ -50,6 +50,10 @@ public partial class Customer
     [Column(TypeName = "decimal(18, 2)")]
     public decimal AdvanceBalance { get; set; }
 
+    /// <summary>Previous / arrears balance. Nets simply against <see cref="AdvanceBalance"/>.</summary>
+    [Column(TypeName = "decimal(18, 2)")]
+    public decimal ArrearsBalance { get; set; }
+
     [Column(TypeName = "decimal(18, 2)")]
     public decimal CreditLimit { get; set; }
 

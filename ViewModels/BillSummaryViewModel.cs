@@ -40,11 +40,13 @@ public sealed class AdvanceAmountRowViewModel
     public string? Area { get; set; }
     public string? MobileNo { get; set; }
     public decimal AdvanceBalance { get; set; }
+    public decimal ArrearsBalance { get; set; }
 }
 
 public sealed class AdvanceAmountPageViewModel
 {
     public decimal TotalAdvance { get; set; }
+    public decimal TotalArrears { get; set; }
     public List<AdvanceAmountRowViewModel> Rows { get; set; } = [];
 }
 
@@ -88,6 +90,7 @@ public sealed class CollectPaymentFormViewModel
     public decimal BillNetAmount { get; set; }
     public decimal BillPaidAmount { get; set; }
     public decimal BillBalanceAmount { get; set; }
+    public decimal ArrearsAmount { get; set; }
     public decimal CustomerAdvanceBalance { get; set; }
     public int InvoiceCount { get; set; }
 
@@ -110,6 +113,8 @@ public sealed class CollectPaymentFormViewModel
     public string? Remarks { get; set; }
 
     public List<SelectListItem> PaymentMethods { get; set; } = [];
+    public List<SelectListItem> Months { get; set; } = [];
+    public List<SelectListItem> Years { get; set; } = [];
     public List<MonthlyBillPaymentRowViewModel> Payments { get; set; } = [];
 }
 
@@ -132,6 +137,48 @@ public sealed class RecoverableAmountPageViewModel
     public decimal TotalNet { get; set; }
     public decimal TotalPaid { get; set; }
     public List<RecoverableAmountRowViewModel> Rows { get; set; } = [];
+}
+
+public sealed class CustomerInvoiceDetailLineViewModel
+{
+    public string ProductCode { get; set; } = string.Empty;
+    public string ProductName { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
+    public decimal UnitPrice { get; set; }
+    public decimal DeliveryCharges { get; set; }
+    public decimal LineTotal { get; set; }
+    public string? EntryDate { get; set; }
+}
+
+public sealed class CustomerInvoiceRowViewModel
+{
+    public int Uid { get; set; }
+    public string InvoiceNo { get; set; } = string.Empty;
+    public DateTime InvoiceDate { get; set; }
+    public string InvoiceStatus { get; set; } = string.Empty;
+    public string PaymentStatus { get; set; } = string.Empty;
+    public decimal NetAmount { get; set; }
+    public decimal PaidAmount { get; set; }
+    public decimal BalanceAmount { get; set; }
+    public string? Remarks { get; set; }
+    public List<CustomerInvoiceDetailLineViewModel> Lines { get; set; } = [];
+}
+
+public sealed class CustomerInvoicesPageViewModel
+{
+    public int CustomerUid { get; set; }
+    public string CustomerCode { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Area { get; set; }
+    public string? MobileNo { get; set; }
+    public int Month { get; set; }
+    public int Year { get; set; }
+    public List<SelectListItem> Months { get; set; } = [];
+    public List<SelectListItem> Years { get; set; } = [];
+    public decimal TotalNet { get; set; }
+    public decimal TotalPaid { get; set; }
+    public decimal TotalBalance { get; set; }
+    public List<CustomerInvoiceRowViewModel> Invoices { get; set; } = [];
 }
 
 public sealed class CollectionsRowViewModel

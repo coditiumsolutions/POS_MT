@@ -35,27 +35,33 @@
 }
 
 <div class="row g-2 mb-2">
-    <div class="col-md-3 col-sm-6">
+    <div class="col-lg-2 col-md-4 col-sm-6">
         <div class="border rounded px-2 py-2 h-100 report-metric">
-            <div class="small mb-0">Month invoices</div>
-            <div class="fs-5 fw-semibold mb-0">@Model.InvoiceCount</div>
-        </div>
-    </div>
-    <div class="col-md-3 col-sm-6">
-        <div class="border rounded px-2 py-2 h-100 report-metric">
-            <div class="small mb-0">Bill net</div>
+            <div class="small mb-0">Net Bill</div>
             <div class="fs-5 fw-semibold mb-0">@Model.BillNetAmount.ToString("N2")</div>
         </div>
     </div>
-    <div class="col-md-3 col-sm-6">
+    <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Arrears</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.ArrearsAmount.ToString("N2")</div>
+        </div>
+    </div>
+    <div class="col-lg-2 col-md-4 col-sm-6">
+        <div class="border rounded px-2 py-2 h-100 report-metric">
+            <div class="small mb-0">Advance</div>
+            <div class="fs-5 fw-semibold mb-0">@Model.CustomerAdvanceBalance.ToString("N2")</div>
+        </div>
+    </div>
+    <div class="col-lg-2 col-md-4 col-sm-6">
         <div class="border rounded px-2 py-2 h-100 report-metric">
             <div class="small mb-0">Paid</div>
             <div class="fs-5 fw-semibold mb-0">@Model.BillPaidAmount.ToString("N2")</div>
         </div>
     </div>
-    <div class="col-md-3 col-sm-6">
+    <div class="col-lg-2 col-md-4 col-sm-6">
         <div class="border rounded px-2 py-2 h-100 report-metric report-metric--amount">
-            <div class="small mb-0">Balance due</div>
+            <div class="small mb-0">Balance Due</div>
             <div class="fs-5 fw-semibold mb-0">@Model.BillBalanceAmount.ToString("N2")</div>
         </div>
     </div>
@@ -66,16 +72,24 @@
         <div class="bg-white border rounded p-3 h-100">
             <h2 class="h6 mb-3">Add payment</h2>
             <p class="small text-muted mb-3">
-                Customer may pay in multiple installments against this month. Excess over the bill balance is kept as advance
+                Customer may pay in multiple installments against the selected billing month. Excess over the bill balance is kept as advance
                 (current advance: <strong>@Model.CustomerAdvanceBalance.ToString("N2")</strong>).
             </p>
             <form method="post" asp-action="CollectPayment">
                 @Html.AntiForgeryToken()
                 <input type="hidden" asp-for="CustomerUid" />
-                <input type="hidden" asp-for="Month" />
-                <input type="hidden" asp-for="Year" />
                 <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
 
+                <div class="row g-2 mb-2">
+                    <div class="col-6">
+                        <label asp-for="Month" class="form-label small mb-1">Billing Month</label>
+                        <select asp-for="Month" asp-items="Model.Months" class="form-select form-select-sm"></select>
+                    </div>
+                    <div class="col-6">
+                        <label asp-for="Year" class="form-label small mb-1">Billing Year</label>
+                        <select asp-for="Year" asp-items="Model.Years" class="form-select form-select-sm"></select>
+                    </div>
+                </div>
                 <div class="mb-2">
                     <label asp-for="PaymentDate" class="form-label small mb-1"></label>
                     <input asp-for="PaymentDate" class="form-control form-control-sm" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" />
@@ -106,7 +120,26 @@
     </div>
     <div class="col-lg-7">
         <div class="bg-white border rounded p-3 h-100">
-            <h2 class="h6 mb-3">Payments for @Model.MonthLabel</h2>
+            <h2 class="h6 mb-3">Billing period &amp; payments</h2>
+            <form method="get" asp-action="CollectPayment" class="bg-light border rounded px-2 py-2 mb-3">
+                <input type="hidden" name="customerUid" value="@Model.CustomerUid" />
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1" for="billingMonth">Month</label>
+                        <select id="billingMonth" name="month" class="form-select form-select-sm" asp-items="Model.Months"></select>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="form-label small mb-1" for="billingYear">Year</label>
+                        <select id="billingYear" name="year" class="form-select form-select-sm" asp-items="Model.Years"></select>
+                    </div>
+                    <div class="col-sm-4">
+                        <button type="submit" class="btn btn-outline-primary btn-sm w-100">Load bill</button>
+                    </div>
+                </div>
+                <div class="form-text mt-1">Choose November (or any prior month) here, then Load bill to pay against that month’s due.</div>
+            </form>
+
+            <h3 class="h6 mb-2">Payments for @Model.MonthLabel</h3>
             <div class="table-responsive">
                 <table class="table table-sm table-striped align-middle mb-0">
                     <thead>

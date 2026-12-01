@@ -1,0 +1,127 @@
+@model CustomerInvoicesPageViewModel
+@{
+    ViewData["Title"] = $"Invoices — {Model.CustomerName}";
+    var monthLabel = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(Model.Month);
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <div>
+        <h1 class="page-heading mb-1">@Model.CustomerName</h1>
+        <p class="text-muted mb-0">
+            @Model.CustomerCode
+            · @monthLabel @Model.Year
+            @(string.IsNullOrWhiteSpace(Model.Area) ? "" : $" · {Model.Area}")
+        </p>
+    </div>
+    <a class="btn btn-sm btn-outline-secondary"
+       asp-action="RecoverableAmount"
+       asp-route-month="@Model.Month"
+       asp-route-year="@Model.Year">Back to Invoices</a>
+</div>
+
+<form method="get" asp-action="CustomerInvoices" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
+    <input type="hidden" name="customerUid" value="@Model.CustomerUid" />
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Month">Month</label>
+            <select id="Month" name="month" asp-for="Month" asp-items="Model.Months" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Year">Year</label>
+            <select id="Year" name="year" asp-for="Year" asp-items="Model.Years" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-auto col-sm-6">
+            <button type="submit" class="btn btn-primary btn-sm px-3">Apply</button>
+        </div>
+    </div>
+</form>
+
+@if (Model.Invoices.Count == 0)
+{
+    <div class="bg-white border rounded p-3 text-muted text-center">No invoices for @Model.CustomerName in @monthLabel @Model.Year.</div>
+}
+else
+{
+    @foreach (var inv in Model.Invoices)
+    {
+        <div class="bg-white border rounded p-2 mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <div>
+                    <div class="fw-semibold">@inv.InvoiceNo</div>
+                    <div class="small text-muted">@inv.InvoiceDate.ToString("dd-MMM-yyyy")</div>
+                </div>
+                <div class="d-flex align-items-center gap-3 flex-wrap">
+                    <div class="small text-end">
+                        <div>Net: <span class="fw-semibold">@inv.NetAmount.ToString("N2")</span></div>
+                        <div>Paid: <span class="fw-semibold">@inv.PaidAmount.ToString("N2")</span></div>
+                        <div>Balance: <span class="fw-semibold">@inv.BalanceAmount.ToString("N2")</span></div>
+                    </div>
+                    <a class="btn btn-sm btn-outline-secondary"
+                       asp-controller="SalesInvoices"
+                       asp-action="Details"
+                       asp-route-id="@inv.Uid">View</a>
+                </div>
+            </div>
+
+            <table class="table table-sm table-striped align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:3rem;">#</th>
+                        <th>Product</th>
+                        <th>Entry Date</th>
+                        <th class="text-end">Qty</th>
+                        <th class="text-end">Rate</th>
+                        <th class="text-end">Delivery</th>
+                        <th class="text-end">Line Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                @if (inv.Lines.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" class="text-muted text-center py-3">No invoice detail lines.</td>
+                    </tr>
+                }
+                else
+                {
+                    var i = 0;
+                    foreach (var line in inv.Lines)
+                    {
+                        i++;
+                        <tr>
+                            <td>@i</td>
+                            <td>
+                                <div class="fw-semibold">@line.ProductName</div>
+                                @if (!string.IsNullOrWhiteSpace(line.ProductCode))
+                                {
+                                    <div class="small text-muted">@line.ProductCode</div>
+                                }
+                            </td>
+                            <td>@(string.IsNullOrWhiteSpace(line.EntryDate) ? "—" : line.EntryDate)</td>
+                            <td class="text-end">@line.Quantity.ToString("0.###")</td>
+                            <td class="text-end">@line.UnitPrice.ToString("N2")</td>
+                            <td class="text-end">@line.DeliveryCharges.ToString("N2")</td>
+                            <td class="text-end fw-semibold">@line.LineTotal.ToString("N2")</td>
+                        </tr>
+                    }
+                }
+                </tbody>
+                @if (inv.Lines.Count > 0)
+                {
+                    <tfoot>
+                        <tr class="fw-semibold">
+                            <td colspan="6" class="text-end">Lines Total</td>
+                            <td class="text-end">@inv.Lines.Sum(x => x.LineTotal).ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+    }
+
+    <div class="bg-white border rounded px-2 py-2 fw-semibold d-flex justify-content-end gap-4 flex-wrap">
+        <span>Total Net: @Model.TotalNet.ToString("N2")</span>
+        <span>Total Paid: @Model.TotalPaid.ToString("N2")</span>
+        <span>Total Balance: @Model.TotalBalance.ToString("N2")</span>
+    </div>
+}
