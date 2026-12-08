@@ -46,6 +46,9 @@ public sealed class PosSaleViewModel
     /// <summary>Sum of today's completed sales (NetAmount), excluding cancelled / return / wastage.</summary>
     public decimal TodaySaleAmount { get; set; }
 
+    /// <summary>Effective Cash sale date from Setup session (defaults to today).</summary>
+    public DateTime CashSaleDate { get; set; } = DateTime.Today;
+
     public List<PosProductItemViewModel> Products { get; set; } = [];
     public List<PosCategoryItemViewModel> Categories { get; set; } = [];
 }

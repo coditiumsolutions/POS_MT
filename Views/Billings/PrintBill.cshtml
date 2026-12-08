@@ -29,12 +29,15 @@
             width: 80mm;
             margin: 12px auto 0;
             display: flex;
+            flex-wrap: wrap;
             gap: 0.5rem;
             justify-content: flex-end;
+            align-items: center;
         }
 
         .toolbar button,
-        .toolbar a {
+        .toolbar a,
+        .toolbar select {
             border: 1px solid #94a3b8;
             background: #0f172a;
             color: #fff;
@@ -45,10 +48,27 @@
             text-decoration: none;
         }
 
+        .toolbar select {
+            max-width: 100%;
+            background: #fff;
+            color: #0f172a;
+            cursor: default;
+        }
+
         .toolbar a.secondary,
         .toolbar button.secondary {
             background: #fff;
             color: #0f172a;
+        }
+
+        .toolbar button.whatsapp {
+            background: #25d366;
+            border-color: #128c7e;
+        }
+
+        .toolbar button.whatsapp:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
         }
 
         .sheet {
@@ -174,9 +194,62 @@
         }
     </style>
 </head>
+@{
+    var whatsappNumbers = new List<(string Label, string Value)>();
+    if (!string.IsNullOrWhiteSpace(Model.MobileNo))
+        whatsappNumbers.Add(("Mobile: " + Model.MobileNo.Trim(), Model.MobileNo.Trim()));
+    if (!string.IsNullOrWhiteSpace(Model.PhoneNo)
+        && !string.Equals(Model.PhoneNo.Trim(), Model.MobileNo?.Trim(), StringComparison.OrdinalIgnoreCase))
+        whatsappNumbers.Add(("Phone: " + Model.PhoneNo.Trim(), Model.PhoneNo.Trim()));
+
+    var whatsappBillSb = new System.Text.StringBuilder();
+    whatsappBillSb.AppendLine($"*Monthly Bill — {Model.MonthLabel}*");
+    whatsappBillSb.AppendLine($"Name: {Model.CustomerName}");
+    if (!string.IsNullOrWhiteSpace(Model.Area))
+        whatsappBillSb.AppendLine($"Area: {Model.Area}");
+    if (!string.IsNullOrWhiteSpace(Model.MobileNo))
+        whatsappBillSb.AppendLine($"Mobile: {Model.MobileNo}");
+    whatsappBillSb.AppendLine();
+    if (Model.ProductLines.Count == 0 && Model.AdvanceAmount <= 0 && Model.ArrearsAmount <= 0)
+    {
+        whatsappBillSb.AppendLine("No bill amounts found for this month.");
+    }
+    else
+    {
+        foreach (var line in Model.ProductLines)
+            whatsappBillSb.AppendLine($"{line.Label} ({line.Quantity:0.##}) = {line.Amount:0.##}");
+        if (Model.AdvanceAmount > 0)
+            whatsappBillSb.AppendLine($"Advance (Minus from Bill) = {Model.AdvanceAmount:0.##}");
+        if (Model.ArrearsAmount > 0)
+            whatsappBillSb.AppendLine($"Arrears = {Model.ArrearsAmount:0.##}");
+        whatsappBillSb.AppendLine();
+        whatsappBillSb.AppendLine($"*Total Bill = {Model.TotalBill:0.##}*");
+    }
+    var whatsappBillText = whatsappBillSb.ToString().TrimEnd();
+}
 <body>
     <div class="toolbar">
-        <a class="secondary" asp-action="BillSummary" asp-route-month="@Model.Month" asp-route-year="@Model.Year" asp-route-customerUid="@Model.CustomerUid">Back</a>
+        <a class="secondary" asp-action="GenerateBill" asp-route-month="@Model.Month" asp-route-year="@Model.Year">Back</a>
+        @if (whatsappNumbers.Count > 1)
+        {
+            <select id="whatsappNumber" title="Select WhatsApp number" aria-label="Select WhatsApp number">
+                @foreach (var n in whatsappNumbers)
+                {
+                    <option value="@n.Value">@n.Label</option>
+                }
+            </select>
+        }
+        else if (whatsappNumbers.Count == 1)
+        {
+            <input type="hidden" id="whatsappNumber" value="@whatsappNumbers[0].Value" />
+        }
+        <button type="button"
+                class="whatsapp"
+                id="btnWhatsapp"
+                @(whatsappNumbers.Count == 0 ? "disabled" : null)
+                title="@(whatsappNumbers.Count == 0 ? "No mobile/phone number on this customer" : "Open chat in WhatsApp Desktop (reuses the open app)")">
+            WhatsApp
+        </button>
         <button type="button" onclick="window.print()">Print</button>
     </div>
 
@@ -256,5 +329,48 @@
             </table>
         }
     </div>
+
+    <script>
+        (function () {
+            var btn = document.getElementById('btnWhatsapp');
+            if (!btn || btn.disabled) return;
+
+            var billMessage = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(whatsappBillText));
+
+            btn.addEventListener('click', function () {
+                var numberEl = document.getElementById('whatsappNumber');
+                var raw = numberEl ? (numberEl.value || '') : '';
+                var digits = normalizeWhatsAppNumber(raw);
+                if (!digits) {
+                    alert('No valid WhatsApp number found for this customer.');
+                    return;
+                }
+
+                // Browsers cannot reuse a manually opened WhatsApp Web tab.
+                // Use the desktop protocol so the already-open WhatsApp Desktop app is focused (no new browser tab).
+                var href = 'whatsapp://send?phone=' + digits
+                    + '&text=' + encodeURIComponent(billMessage);
+                var link = document.createElement('a');
+                link.href = href;
+                link.style.display = 'none';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            });
+
+            function normalizeWhatsAppNumber(value) {
+                if (!value) return '';
+                var digits = String(value).replace(/\D/g, '');
+                if (!digits) return '';
+
+                // Common local mobile format: 03XXXXXXXXX -> 923XXXXXXXXX
+                if (digits.length === 11 && digits.charAt(0) === '0') {
+                    digits = '92' + digits.substring(1);
+                }
+
+                return digits;
+            }
+        })();
+    </script>
 </body>
 </html>

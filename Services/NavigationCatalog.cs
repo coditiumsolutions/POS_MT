@@ -61,7 +61,7 @@ public static class NavigationCatalog
         ]),
         new("Billings", "Billings",
         [
-            new("Bill Summary", "Billings", "BillSummary", IconClass: "bi-receipt-cutoff"),
+            new("Monthly Bills", "Billings", "GenerateBill", IconClass: "bi-printer"),
             new("Collections", "Billings", "Collections", IconClass: "bi-list-check"),
             new("Add Balance", "Billings", "AdvanceAmount", IconClass: "bi-cash-coin"),
             new("Invoices", "Billings", "RecoverableAmount", IconClass: "bi-wallet2")

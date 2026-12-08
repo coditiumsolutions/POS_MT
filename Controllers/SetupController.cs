@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -36,10 +37,69 @@ public class SetupController : Controller
             PageTitle = "Setup",
             PageSubtitle = "Configure system settings and master data.",
             Modules = RoleModuleAccess.Filter(NavigationCatalog.SetupModules, User).ToList(),
-            PosItemLayout = IsCardLayout(layout) ? "Card" : "Grid"
+            PosItemLayout = IsCardLayout(layout) ? "Card" : "Grid",
+            CashSaleDate = ResolveSessionCashSaleDate()
         };
 
         return View(model);
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult SaveCashSaleDate(DateTime? saleDate)
+    {
+        var day = saleDate?.Date ?? DateTime.Today;
+        if (day > DateTime.Today)
+        {
+            TempData["Error"] = "Sale date cannot be in the future.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        if (day == DateTime.Today)
+        {
+            HttpContext.Session.Remove(AccountController.SessionCashSaleDateKey);
+            TempData["Success"] = "Cash sale date reset to today.";
+        }
+        else
+        {
+            HttpContext.Session.SetString(
+                AccountController.SessionCashSaleDateKey,
+                day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            TempData["Success"] =
+                $"Temporary Cash sale date set to {day:dd-MMM-yyyy}. It resets to today on next login.";
+        }
+
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public IActionResult ResetCashSaleDate()
+    {
+        HttpContext.Session.Remove(AccountController.SessionCashSaleDateKey);
+        TempData["Success"] = "Cash sale date reset to today.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    private DateTime ResolveSessionCashSaleDate()
+    {
+        var raw = HttpContext.Session.GetString(AccountController.SessionCashSaleDateKey);
+        if (string.IsNullOrWhiteSpace(raw))
+            return DateTime.Today;
+
+        if (DateTime.TryParseExact(
+                raw.Trim(),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var day)
+            && day.Date <= DateTime.Today)
+        {
+            return day.Date;
+        }
+
+        HttpContext.Session.Remove(AccountController.SessionCashSaleDateKey);
+        return DateTime.Today;
     }
 
     [HttpPost]

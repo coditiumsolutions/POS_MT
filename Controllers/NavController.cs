@@ -49,7 +49,7 @@ public class NavController : Controller
 
         if (string.Equals(area.Key, "Billings", StringComparison.OrdinalIgnoreCase))
         {
-            return RedirectToAction("BillSummary", "Billings");
+            return RedirectToAction("GenerateBill", "Billings");
         }
 
         if (string.Equals(area.Key, "SalesInvoice", StringComparison.OrdinalIgnoreCase)

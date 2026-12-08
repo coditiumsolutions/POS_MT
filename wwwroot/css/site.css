@@ -1508,6 +1508,17 @@ body.pos-panel-splitter-active * {
   width: min(220px, 40vw);
 }
 
+.pos-sale-date-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.25rem;
+}
+
+.pos-sale-date-wrap .form-control {
+  width: 9.5rem;
+}
+
 .pos-category-toolbar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1972,6 +1983,23 @@ body.pos-panel-splitter-active * {
   flex: 1 1 auto;
   min-width: 0;
   text-align: right;
+}
+
+.pos-sale-date-row .pos-sale-date-value {
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.pos-sale-date-row--past {
+  background: #fff7ed;
+}
+
+.pos-sale-date-row--past > span,
+.pos-sale-date-row--past .pos-sale-date-value {
+  color: #c2410c;
 }
 
 .pos-sale-remaining-items {
@@ -2852,6 +2880,10 @@ a.btn.btn-primary.daily-report-filter-btn:focus {
   vertical-align: middle;
   padding-top: 0.55rem;
   padding-bottom: 0.55rem;
+}
+
+#generateBillCustomersTable tbody tr > td {
+  border-bottom: 1.5px solid #2563eb !important;
 }
 
 #monthlySupplyTable.table-hover > tbody > tr.monthly-supply-customer-row:hover > * {

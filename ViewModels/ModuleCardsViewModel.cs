@@ -14,4 +14,7 @@ public sealed class ModuleCardsViewModel
 
     /// <summary>Cash POS item layout: Grid or Card.</summary>
     public string PosItemLayout { get; set; } = "Grid";
+
+    /// <summary>Temporary Cash POS sale date for this login session (yyyy-MM-dd). Defaults to today.</summary>
+    public DateTime CashSaleDate { get; set; } = DateTime.Today;
 }

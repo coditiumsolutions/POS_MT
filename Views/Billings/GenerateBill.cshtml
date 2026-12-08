@@ -1,0 +1,141 @@
+@model GenerateBillPageViewModel
+@{
+    ViewData["Title"] = "Monthly Bills";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+    <div>
+        <h1 class="page-heading mb-1">Monthly Bills</h1>
+        <p class="text-muted mb-0">Select billing month and year to view bills, then open a customer bill or add payment from the grid.</p>
+    </div>
+</div>
+
+<form method="get" asp-action="GenerateBill" id="generateBillFilterForm" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Month">Month</label>
+            <select id="Month" name="month" asp-for="Month" asp-items="Model.Months" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-2 col-sm-6">
+            <label class="form-label small mb-1" for="Year">Year</label>
+            <select id="Year" name="year" asp-for="Year" asp-items="Model.Years" class="form-select form-select-sm"></select>
+        </div>
+        <div class="col-md-3 col-sm-6">
+            <label class="form-label small mb-1" for="generateBillFilter">Filter customer</label>
+            <input type="search" id="generateBillFilter" class="form-control form-control-sm" placeholder="Filter…" autocomplete="off" />
+        </div>
+        <div class="col-md-auto col-sm-6">
+            <button type="submit" class="btn btn-outline-secondary btn-sm px-3">Apply</button>
+        </div>
+    </div>
+</form>
+
+<div class="bg-white border rounded p-2 mb-2">
+    <table class="table table-sm table-striped table-hover align-middle w-100" id="generateBillCustomersTable">
+        <thead>
+            <tr>
+                <th style="width:10rem;">Customer</th>
+                <th>Area</th>
+                <th class="text-end">Net</th>
+                <th class="text-end">Paid</th>
+                <th class="text-end">Balance</th>
+                <th class="text-end" style="width:7rem;">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+        @foreach (var row in Model.Rows)
+        {
+            <tr>
+                <td style="max-width:10rem;" class="text-truncate" title="@row.CustomerName">@row.CustomerName</td>
+                <td>@(string.IsNullOrWhiteSpace(row.Area) ? "—" : row.Area)</td>
+                <td class="text-end">@row.NetAmount.ToString("N2")</td>
+                <td class="text-end">@row.PaidAmount.ToString("N2")</td>
+                <td class="text-end">@row.BalanceAmount.ToString("N2")</td>
+                <td class="text-end">
+                    <div class="dropdown">
+                        <button class="btn btn-outline-secondary btn-sm dropdown-toggle"
+                                type="button"
+                                data-bs-toggle="dropdown"
+                                data-bs-boundary="viewport"
+                                aria-expanded="false">
+                            Actions
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <a class="dropdown-item"
+                                   asp-action="CollectPayment"
+                                   asp-route-customerUid="@row.CustomerUid"
+                                   asp-route-month="@Model.Month"
+                                   asp-route-year="@Model.Year">
+                                    <i class="bi bi-cash-coin me-1"></i> Add Payment
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item"
+                                   asp-action="CustomerInvoices"
+                                   asp-route-customerUid="@row.CustomerUid"
+                                   asp-route-month="@Model.Month"
+                                   asp-route-year="@Model.Year">
+                                    <i class="bi bi-receipt me-1"></i> Open Invoice
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item"
+                                   asp-action="PrintBill"
+                                   asp-route-customerUid="@row.CustomerUid"
+                                   asp-route-month="@Model.Month"
+                                   asp-route-year="@Model.Year"
+                                   target="_blank">
+                                    <i class="bi bi-printer me-1"></i> Generate Invoice
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="text-muted text-center py-3">No bills found for the selected month and year.</div>
+    }
+</div>
+
+@section Scripts {
+    <script>
+        $(function () {
+            var $table = $('#generateBillCustomersTable');
+            if (!$table.length || $table.find('tbody tr').length === 0) {
+                return;
+            }
+
+            if ($.fn.DataTable.isDataTable($table)) {
+                $table.DataTable().destroy();
+            }
+
+            var table = $table.DataTable({
+                paging: true,
+                pageLength: 25,
+                lengthMenu: [10, 25, 50, 100],
+                ordering: true,
+                order: [[0, 'asc']],
+                info: true,
+                searching: true,
+                autoWidth: false,
+                columnDefs: [
+                    { orderable: false, targets: 5 },
+                    { width: "10rem", targets: 0 },
+                    { width: "7rem", targets: 5 }
+                ],
+                dom:
+                    "<'row dt-row'<'col-sm-12'tr>>" +
+                    "<'row dt-controls-bottom align-items-center mt-2'<'col-sm-12 col-md-4'l><'col-sm-12 col-md-4'i><'col-sm-12 col-md-4'p>>"
+            });
+
+            $('#generateBillFilter').on('input', function () {
+                table.search(this.value || '').draw();
+            });
+        });
+    </script>
+}

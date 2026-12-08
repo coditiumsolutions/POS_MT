@@ -2639,6 +2639,24 @@ public class POSController : Controller
         var netAmount = Math.Round(subTotal - discountAmount, 2);
         var isCash = mode == "Cash";
 
+        // Cash past-date comes from Setup session (temporary for this login). Request body date is ignored.
+        var invoiceDate = DateTime.Now;
+        if (isCash)
+        {
+            var sessionDay = ResolveSessionCashSaleDate();
+            if (sessionDay > DateTime.Today)
+            {
+                return BadRequest(new PosCheckoutResultViewModel
+                {
+                    Success = false,
+                    Message = "Sale date cannot be in the future."
+                });
+            }
+
+            if (sessionDay != DateTime.Today)
+                invoiceDate = sessionDay + DateTime.Now.TimeOfDay;
+        }
+
         decimal? customerGivenAmount = null;
         decimal? changeGivenAmount = null;
         if (isCash && request.CustomerGivenAmount is decimal givenRaw)
@@ -2679,7 +2697,7 @@ public class POSController : Controller
         {
             ClientTransactionId = clientTxId,
             InvoiceNo = invoiceNo,
-            InvoiceDate = DateTime.Now,
+            InvoiceDate = invoiceDate,
             BranchUid = branchUid,
             Branch = branchName,
             CustomerUid = customerUid,
@@ -2919,9 +2937,31 @@ public class POSController : Controller
             EnablePanelToggle = enablePanelToggle,
             EnableBarcodeScan = enableBarcodeScan,
             TodaySaleAmount = todaySaleAmount,
+            CashSaleDate = ResolveSessionCashSaleDate(),
             Products = products,
             Categories = categories
         });
+    }
+
+    private DateTime ResolveSessionCashSaleDate()
+    {
+        var raw = HttpContext.Session.GetString(AccountController.SessionCashSaleDateKey);
+        if (string.IsNullOrWhiteSpace(raw))
+            return DateTime.Today;
+
+        if (DateTime.TryParseExact(
+                raw.Trim(),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var day)
+            && day.Date <= DateTime.Today)
+        {
+            return day.Date;
+        }
+
+        HttpContext.Session.Remove(AccountController.SessionCashSaleDateKey);
+        return DateTime.Today;
     }
 
     private async Task<(int? UserUid, string? UserName)> ResolveSessionUserAsync(CancellationToken ct)

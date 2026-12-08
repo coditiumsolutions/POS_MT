@@ -38,7 +38,7 @@ public class BillingsController : Controller
     private void EnsureBillingsNav() => _navContext.SetArea("Billings");
 
     [HttpGet]
-    public IActionResult Index() => RedirectToAction(nameof(BillSummary));
+    public IActionResult Index() => RedirectToAction(nameof(GenerateBill));
 
     [HttpGet]
     public async Task<IActionResult> BillSummary(int? month, int? year, int? customerUid, CancellationToken ct = default)
@@ -58,6 +58,72 @@ public class BillingsController : Controller
             Months = BuildMonthOptions(selectedMonth),
             Years = BuildYearOptions(selectedYear, now.Year),
             Customers = await LoadMonthlyCustomersAsync(customerUid is > 0 ? customerUid.Value : null, ct)
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GenerateBill(int? month, int? year, CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+        ViewData["Title"] = "Monthly Bills";
+
+        var now = DateTime.Now;
+        var selectedMonth = month is >= 1 and <= 12 ? month.Value : now.Month;
+        var selectedYear = year is >= 2020 and <= 2100 ? year.Value : now.Year;
+        var monthStart = new DateTime(selectedYear, selectedMonth, 1);
+        var monthEndExclusive = monthStart.AddMonths(1);
+
+        var raw = await (
+            from inv in _db.SalesInvoices.AsNoTracking()
+            join c in _db.Customers.AsNoTracking() on inv.CustomerUid equals c.Uid
+            where inv.CustomerUid != null
+                  && inv.InvoiceStatus != "Cancelled"
+                  && inv.InvoiceStatus != SalesReturnsController.ReturnStatus
+                  && inv.InvoiceStatus != WastageController.WastageStatus
+                  && inv.Remarks != null
+                  && inv.Remarks.StartsWith(MonthlySupplyRemarkPrefix)
+                  && inv.InvoiceDate >= monthStart
+                  && inv.InvoiceDate < monthEndExclusive
+                  && c.IsActive
+                  && c.CustomerCode != "C001"
+                  && !c.CustomerName.Contains("Walk-in")
+                  && !c.CustomerName.Contains("Walk-In")
+                  && !c.CustomerName.Contains("Walk In")
+            select new
+            {
+                CustomerUid = c.Uid,
+                c.CustomerCode,
+                c.CustomerName,
+                c.Area,
+                inv.NetAmount,
+                inv.PaidAmount,
+                inv.BalanceAmount
+            })
+            .ToListAsync(ct);
+
+        var rows = raw
+            .GroupBy(x => new { x.CustomerUid, x.CustomerCode, x.CustomerName, x.Area })
+            .Select(g => new GenerateBillRowViewModel
+            {
+                CustomerUid = g.Key.CustomerUid,
+                CustomerCode = g.Key.CustomerCode,
+                CustomerName = g.Key.CustomerName,
+                Area = g.Key.Area,
+                NetAmount = g.Sum(x => x.NetAmount),
+                PaidAmount = g.Sum(x => x.PaidAmount),
+                BalanceAmount = g.Sum(x => x.BalanceAmount)
+            })
+            .OrderBy(x => x.CustomerName)
+            .ThenBy(x => x.CustomerCode)
+            .ToList();
+
+        return View(new GenerateBillPageViewModel
+        {
+            Month = selectedMonth,
+            Year = selectedYear,
+            Months = BuildMonthOptions(selectedMonth),
+            Years = BuildYearOptions(selectedYear, now.Year),
+            Rows = rows
         });
     }
 
@@ -244,6 +310,7 @@ public class BillingsController : Controller
                 .OrderBy(d => d.Uid)
                 .Select(d => new
                 {
+                    d.Uid,
                     d.SalesInvoiceUid,
                     d.ProductCode,
                     d.ProductName,
@@ -261,12 +328,13 @@ public class BillingsController : Controller
                     g => g.Key,
                     g => g.Select(d => new CustomerInvoiceDetailLineViewModel
                     {
+                        Uid = d.Uid,
                         ProductCode = d.ProductCode ?? string.Empty,
                         ProductName = string.IsNullOrWhiteSpace(d.ProductName) ? (d.ProductCode ?? "Item") : d.ProductName!,
                         Quantity = d.Quantity,
                         UnitPrice = d.UnitPrice,
                         DeliveryCharges = d.DeliveryCharges,
-                        LineTotal = d.LineTotal,
+                        LineTotal = d.LineTotal + Math.Max(0, d.DeliveryCharges),
                         EntryDate = TryParseEntryDateLabel(d.Remarks)
                     }).ToList());
 
@@ -293,6 +361,85 @@ public class BillingsController : Controller
             TotalPaid = invoices.Sum(x => x.PaidAmount),
             TotalBalance = invoices.Sum(x => x.BalanceAmount)
         });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteCustomerInvoiceLine(
+        int id,
+        int customerUid,
+        int month,
+        int year,
+        CancellationToken ct = default)
+    {
+        EnsureBillingsNav();
+
+        if (id <= 0 || customerUid <= 0 || month is < 1 or > 12 || year is < 2020 or > 2100)
+            return BadRequest("Detail line, customer, month, and year are required.");
+
+        var detail = await _db.SalesInvoiceDetails.FirstOrDefaultAsync(x => x.Uid == id, ct);
+        if (detail is null)
+        {
+            TempData["Error"] = "Invoice line was not found.";
+            return RedirectToAction(nameof(CustomerInvoices), new { customerUid, month, year });
+        }
+
+        var invoice = await _db.SalesInvoices.FirstOrDefaultAsync(x => x.Uid == detail.SalesInvoiceUid, ct);
+        if (invoice is null || invoice.CustomerUid != customerUid)
+        {
+            TempData["Error"] = "Invoice was not found for this customer.";
+            return RedirectToAction(nameof(CustomerInvoices), new { customerUid, month, year });
+        }
+
+        var productLabel = detail.ProductName ?? detail.ProductCode ?? detail.Uid.ToString();
+        var invoiceUid = detail.SalesInvoiceUid;
+
+        _db.SalesInvoiceDetails.Remove(detail);
+        await _db.SaveChangesAsync(ct);
+
+        var remaining = await _db.SalesInvoiceDetails
+            .Where(x => x.SalesInvoiceUid == invoiceUid)
+            .Select(x => new { x.LineTotal, x.DeliveryCharges })
+            .ToListAsync(ct);
+
+        var subTotal = remaining.Sum(x => x.LineTotal);
+        var otherCharges = remaining.Sum(x => Math.Max(0, x.DeliveryCharges));
+        invoice.SubTotal = subTotal;
+        invoice.OtherCharges = otherCharges;
+        invoice.DiscountAmount = 0;
+        invoice.TaxAmount = 0;
+        invoice.NetAmount = subTotal + otherCharges;
+        invoice.BalanceAmount = Math.Max(0, invoice.NetAmount - invoice.PaidAmount);
+        if (invoice.NetAmount <= 0)
+        {
+            invoice.PaymentStatus = "Unpaid";
+            invoice.PaidAmount = 0;
+            invoice.BalanceAmount = 0;
+        }
+        else if (invoice.PaidAmount <= 0)
+        {
+            invoice.PaymentStatus = "Unpaid";
+        }
+        else if (invoice.PaidAmount >= invoice.NetAmount)
+        {
+            invoice.PaymentStatus = "Paid";
+            invoice.BalanceAmount = 0;
+        }
+        else
+        {
+            invoice.PaymentStatus = "Partial";
+        }
+
+        invoice.UpdatedDate = DateTime.Now;
+        await _db.SaveChangesAsync(ct);
+        await _audit.WriteAsync(
+            "Delete",
+            "SalesInvoiceDetails",
+            id.ToString(),
+            $"Deleted invoice line '{productLabel}' from invoice {invoice.InvoiceNo} (customer {customerUid}).",
+            ct);
+
+        TempData["Success"] = "Invoice line deleted.";
+        return RedirectToAction(nameof(CustomerInvoices), new { customerUid, month, year });
     }
 
     [HttpGet]
@@ -391,6 +538,7 @@ public class BillingsController : Controller
             CustomerName = customer.CustomerName,
             Area = customer.Area,
             MobileNo = customer.MobileNo,
+            PhoneNo = customer.PhoneNo,
             Month = month,
             Year = year,
             MonthLabel = monthStart.ToString("MMMM yyyy", CultureInfo.InvariantCulture),

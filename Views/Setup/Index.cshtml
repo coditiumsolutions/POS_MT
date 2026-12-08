@@ -2,6 +2,7 @@
 @{
     ViewData["Title"] = Model.PageTitle;
     var cardLayout = string.Equals(Model.PosItemLayout, "Card", StringComparison.OrdinalIgnoreCase);
+    var cashSaleIsToday = Model.CashSaleDate.Date == DateTime.Today;
 }
 
 <div class="setup-page">
@@ -11,6 +12,10 @@
         @if (TempData["Success"] != null)
         {
             <div class="alert alert-success py-2 px-3 small">@TempData["Success"]</div>
+        }
+        @if (TempData["Error"] != null)
+        {
+            <div class="alert alert-danger py-2 px-3 small">@TempData["Error"]</div>
         }
         <form asp-action="SavePosLayout" method="post" class="setup-pos-form">
             @Html.AntiForgeryToken()
@@ -26,6 +31,38 @@
             </label>
             <button type="submit" class="btn btn-primary btn-sm">Save</button>
         </form>
+
+        <div class="mt-4 pt-3 border-top">
+            <h2 class="setup-pos-title">Cash sale date</h2>
+            <p class="setup-pos-note">
+                Temporary backdate for Cash POS entries in this login only.
+                Every new login starts from today’s date.
+            </p>
+            @if (!cashSaleIsToday)
+            {
+                <div class="alert alert-warning py-2 px-3 small mb-2">
+                    Active past date: <strong>@Model.CashSaleDate.ToString("dd-MMM-yyyy")</strong>
+                </div>
+            }
+            <form asp-action="SaveCashSaleDate" method="post" class="setup-pos-form">
+                @Html.AntiForgeryToken()
+                <label class="form-label small mb-1" for="saleDate">Sale Date</label>
+                <input type="date"
+                       id="saleDate"
+                       name="saleDate"
+                       class="form-control form-control-sm mb-2"
+                       value="@Model.CashSaleDate.ToString("yyyy-MM-dd")"
+                       max="@DateTime.Today.ToString("yyyy-MM-dd")"
+                       required />
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm flex-grow-1">Apply</button>
+                    <button type="submit"
+                            formaction="@Url.Action("ResetCashSaleDate")"
+                            class="btn btn-outline-secondary btn-sm"
+                            formnovalidate>Today</button>
+                </div>
+            </form>
+        </div>
 
         <div class="mt-4 pt-3 border-top">
             <h2 class="setup-pos-title">Test Barcodes</h2>

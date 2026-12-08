@@ -268,6 +268,16 @@
                     <strong class="pos-sale-quantity-value">—</strong>
                 </div>
             </div>
+            @if (string.Equals(Model.Mode, "Cash", StringComparison.OrdinalIgnoreCase))
+            {
+                var saleDateLabel = Model.CashSaleDate.ToString("dddd, dd MMMM yyyy");
+                var isPastSaleDate = Model.CashSaleDate.Date != DateTime.Today;
+                <div class="pos-sale-quantity-row pos-sale-date-row @(isPastSaleDate ? "pos-sale-date-row--past" : "")"
+                     title="@(isPastSaleDate ? "Temporary past sale date from Setup for this login" : "Cash sales use today’s date")">
+                    <span>Sale Date</span>
+                    <strong class="pos-sale-date-value">@saleDateLabel</strong>
+                </div>
+            }
         </div>
     </section>
 </div>
@@ -279,6 +289,8 @@
     const interface2Basket = @(Model.EnablePanelToggle ? "true" : "false");
     const payUrl = '@Url.Action("Pay", "POS")';
     const antiforgery = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+    const cashSaleDate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.CashSaleDate.ToString("yyyy-MM-dd")));
+    const todaySaleDate = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(DateTime.Today.ToString("yyyy-MM-dd")));
 
     const basket = new Map();
     let selectedUid = null;
@@ -1058,6 +1070,11 @@
             confirmMsg += '\nCustomer Given: ' + money(totals.customerGiven) +
                 '\nChange: ' + money(totals.change);
         }
+        if (String(posMode || '').toLowerCase() === 'cash'
+            && cashSaleDate
+            && cashSaleDate !== todaySaleDate) {
+            confirmMsg += '\nSale Date: ' + cashSaleDate + ' (past entry from Setup)';
+        }
         if (!confirm(confirmMsg)) return;
 
         btnPay.disabled = true;
@@ -1112,8 +1129,10 @@
 
             basket.clear();
             const paidNet = Number(result.netAmount);
-            // Sale total is Walk-in / Cash only.
-            if (Number.isFinite(paidNet) && String(posMode || '').toLowerCase() === 'cash') {
+            // Sale total is Walk-in / Cash only for today's dated sales.
+            if (Number.isFinite(paidNet)
+                && String(posMode || '').toLowerCase() === 'cash'
+                && cashSaleDate === todaySaleDate) {
                 todaySaleAmount += paidNet;
             }
             updateBasketTitle(null);

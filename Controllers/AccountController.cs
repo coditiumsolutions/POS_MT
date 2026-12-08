@@ -14,6 +14,7 @@ public class AccountController : Controller
     public const string SessionUserNameKey = "UserName";
     public const string SessionTerminalNameKey = "TerminalName";
     public const string SessionBranchKey = "Branch";
+    public const string SessionCashSaleDateKey = "CashSaleDate";
 
     private readonly IAuthService _authService;
 
@@ -85,6 +86,8 @@ public class AccountController : Controller
         HttpContext.Session.SetString(SessionUserNameKey, result.User.UserName ?? string.Empty);
         HttpContext.Session.SetString(SessionTerminalNameKey, result.User.TerminalName ?? string.Empty);
         HttpContext.Session.SetString(SessionBranchKey, result.User.Branch ?? string.Empty);
+        // Past Cash sale date is temporary per login — always start from today.
+        HttpContext.Session.Remove(SessionCashSaleDateKey);
 
         if (!string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl))
         {
@@ -101,6 +104,7 @@ public class AccountController : Controller
         HttpContext.Session.Remove(SessionUserNameKey);
         HttpContext.Session.Remove(SessionTerminalNameKey);
         HttpContext.Session.Remove(SessionBranchKey);
+        HttpContext.Session.Remove(SessionCashSaleDateKey);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return RedirectToAction(nameof(Login));
     }

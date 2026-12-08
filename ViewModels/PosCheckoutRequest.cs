@@ -29,6 +29,9 @@ public sealed class PosCheckoutRequest
     [Range(0, 999999999)]
     public decimal? CustomerGivenAmount { get; set; }
 
+    /// <summary>Optional sale calendar date for Cash backdating. Future dates are rejected server-side.</summary>
+    public DateTime? InvoiceDate { get; set; }
+
     [MinLength(1)]
     public List<PosCheckoutItemRequest> Items { get; set; } = [];
 }

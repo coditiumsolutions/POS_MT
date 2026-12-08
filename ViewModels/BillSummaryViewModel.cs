@@ -127,6 +127,27 @@ public sealed class CollectPaymentSelectViewModel
     public List<BillSummaryCustomerRowViewModel> Customers { get; set; } = [];
 }
 
+public sealed class GenerateBillRowViewModel
+{
+    public int CustomerUid { get; set; }
+    public string CustomerCode { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public string? Area { get; set; }
+    public string? MobileNo { get; set; }
+    public decimal NetAmount { get; set; }
+    public decimal PaidAmount { get; set; }
+    public decimal BalanceAmount { get; set; }
+}
+
+public sealed class GenerateBillPageViewModel
+{
+    public int Month { get; set; }
+    public int Year { get; set; }
+    public List<SelectListItem> Months { get; set; } = [];
+    public List<SelectListItem> Years { get; set; } = [];
+    public List<GenerateBillRowViewModel> Rows { get; set; } = [];
+}
+
 public sealed class RecoverableAmountPageViewModel
 {
     public int Month { get; set; }
@@ -141,6 +162,7 @@ public sealed class RecoverableAmountPageViewModel
 
 public sealed class CustomerInvoiceDetailLineViewModel
 {
+    public int Uid { get; set; }
     public string ProductCode { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
     public decimal Quantity { get; set; }
@@ -212,6 +234,7 @@ public sealed class PrintBillViewModel
     public string CustomerName { get; set; } = string.Empty;
     public string? Area { get; set; }
     public string? MobileNo { get; set; }
+    public string? PhoneNo { get; set; }
     public int Month { get; set; }
     public int Year { get; set; }
     public string MonthLabel { get; set; } = string.Empty;

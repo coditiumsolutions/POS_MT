@@ -19,6 +19,15 @@
        asp-route-year="@Model.Year">Back to Invoices</a>
 </div>
 
+@if (TempData["Success"] is string success)
+{
+    <div class="alert alert-success py-2">@success</div>
+}
+@if (TempData["Error"] is string error)
+{
+    <div class="alert alert-danger py-2">@error</div>
+}
+
 <form method="get" asp-action="CustomerInvoices" class="bg-white border rounded px-2 py-2 mb-2 report-filter-bar">
     <input type="hidden" name="customerUid" value="@Model.CustomerUid" />
     <div class="row g-2 align-items-end">
@@ -73,13 +82,14 @@ else
                         <th class="text-end">Rate</th>
                         <th class="text-end">Delivery</th>
                         <th class="text-end">Line Total</th>
+                        <th class="text-end" style="width:6rem;">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                 @if (inv.Lines.Count == 0)
                 {
                     <tr>
-                        <td colspan="7" class="text-muted text-center py-3">No invoice detail lines.</td>
+                        <td colspan="8" class="text-muted text-center py-3">No invoice detail lines.</td>
                     </tr>
                 }
                 else
@@ -102,6 +112,18 @@ else
                             <td class="text-end">@line.UnitPrice.ToString("N2")</td>
                             <td class="text-end">@line.DeliveryCharges.ToString("N2")</td>
                             <td class="text-end fw-semibold">@line.LineTotal.ToString("N2")</td>
+                            <td class="text-end">
+                                <form asp-action="DeleteCustomerInvoiceLine" method="post" class="d-inline">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="id" value="@line.Uid" />
+                                    <input type="hidden" name="customerUid" value="@Model.CustomerUid" />
+                                    <input type="hidden" name="month" value="@Model.Month" />
+                                    <input type="hidden" name="year" value="@Model.Year" />
+                                    <button type="submit"
+                                            class="btn btn-sm btn-outline-danger"
+                                            onclick="return confirm('Delete this invoice line?');">Delete</button>
+                                </form>
+                            </td>
                         </tr>
                     }
                 }
@@ -112,6 +134,7 @@ else
                         <tr class="fw-semibold">
                             <td colspan="6" class="text-end">Lines Total</td>
                             <td class="text-end">@inv.Lines.Sum(x => x.LineTotal).ToString("N2")</td>
+                            <td></td>
                         </tr>
                     </tfoot>
                 }
