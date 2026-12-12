@@ -506,6 +506,7 @@ public class ProductsController : Controller
         WholesalePrice = e.WholesalePrice,
         MinimumStock = e.MinimumStock,
         MaximumStock = e.MaximumStock,
+        PosQuantityStep = e.PosQuantityStep <= 0 ? 1m : e.PosQuantityStep,
         TaxPercent = e.TaxPercent,
         DiscountPercent = e.DiscountPercent,
         IsTaxable = e.IsTaxable,
@@ -527,6 +528,7 @@ public class ProductsController : Controller
         WholesalePrice = m.WholesalePrice,
         MinimumStock = m.MinimumStock,
         MaximumStock = m.MaximumStock,
+        PosQuantityStep = NormalizePosQuantityStep(m.PosQuantityStep),
         TaxPercent = m.TaxPercent,
         DiscountPercent = m.DiscountPercent,
         IsTaxable = m.IsTaxable,
@@ -548,6 +550,7 @@ public class ProductsController : Controller
         e.WholesalePrice = m.WholesalePrice;
         e.MinimumStock = m.MinimumStock;
         e.MaximumStock = m.MaximumStock;
+        e.PosQuantityStep = NormalizePosQuantityStep(m.PosQuantityStep);
         e.TaxPercent = m.TaxPercent;
         e.DiscountPercent = m.DiscountPercent;
         e.IsTaxable = m.IsTaxable;
@@ -555,4 +558,7 @@ public class ProductsController : Controller
         e.Description = m.Description;
         e.ImagePath = m.ImagePath;
     }
+
+    private static decimal NormalizePosQuantityStep(decimal step)
+        => step <= 0 ? 1m : Math.Round(step, 3);
 }

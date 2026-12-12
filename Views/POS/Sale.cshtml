@@ -88,6 +88,7 @@
                          data-category-uid="@(item.CategoryUid?.ToString() ?? "")"
                          data-price="@item.SalePrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                          data-stock="@item.StockQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                         data-qty-step="@(item.PosQuantityStep <= 0 ? "1" : item.PosQuantityStep.ToString(System.Globalization.CultureInfo.InvariantCulture))"
                          data-priced-by-dozen="@(item.PricedByDozen ? "1" : "0")"></div>
                 }
             </div>
@@ -118,6 +119,7 @@
                                 data-category-uid="@(item.CategoryUid?.ToString() ?? "")"
                                 data-price="@item.SalePrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                 data-stock="@item.StockQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                data-qty-step="@(item.PosQuantityStep <= 0 ? "1" : item.PosQuantityStep.ToString(System.Globalization.CultureInfo.InvariantCulture))"
                                 data-priced-by-dozen="@(item.PricedByDozen ? "1" : "0")"
                                 title="@item.ProductCode">
                             @if (!string.IsNullOrWhiteSpace(item.ImagePath))
@@ -158,6 +160,7 @@
                                 data-category-uid="@(item.CategoryUid?.ToString() ?? "")"
                                 data-price="@item.SalePrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                                 data-stock="@item.StockQuantity.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                data-qty-step="@(item.PosQuantityStep <= 0 ? "1" : item.PosQuantityStep.ToString(System.Globalization.CultureInfo.InvariantCulture))"
                                 data-priced-by-dozen="@(item.PricedByDozen ? "1" : "0")"
                                 tabindex="0">
                                 <td>@item.ProductCode</td>
@@ -622,6 +625,16 @@
         return rowOrItem.pricedByDozen === true;
     }
 
+    function readQtyStep(rowOrItem) {
+        if (!rowOrItem) return 1;
+        if (typeof rowOrItem.getAttribute === 'function') {
+            const raw = parseFloat(rowOrItem.getAttribute('data-qty-step'));
+            return Number.isFinite(raw) && raw > 0 ? Math.round(raw * 1000) / 1000 : 1;
+        }
+        const s = Number(rowOrItem.qtyStep);
+        return Number.isFinite(s) && s > 0 ? Math.round(s * 1000) / 1000 : 1;
+    }
+
     function addSelected() {
         const row = getSelectedRow();
         if (!row) return;
@@ -632,15 +645,18 @@
         const stockRaw = parseFloat(row.getAttribute('data-stock'));
         const stock = Number.isFinite(stockRaw) ? stockRaw : 0;
         const pricedByDozen = isPricedByDozen(row);
+        const qtyStep = readQtyStep(row);
         // Dozen-priced items: qty is pieces (12 eggs), sale price is per dozen.
-        const stepQty = pricedByDozen ? 12 : 1;
+        // Other items use product POS Add Qty (e.g. 0.5 / 1.5 for milk).
+        const stepQty = pricedByDozen ? 12 : qtyStep;
         if (basket.has(uid)) {
             const existing = basket.get(uid);
-            existing.qty += stepQty;
+            existing.qty = roundQty(existing.qty + stepQty);
             existing.stock = stock;
             existing.pricedByDozen = pricedByDozen;
+            existing.qtyStep = qtyStep;
         } else {
-            basket.set(uid, { uid, code, name, price, qty: stepQty, stock, pricedByDozen: pricedByDozen });
+            basket.set(uid, { uid, code, name, price, qty: stepQty, stock, pricedByDozen: pricedByDozen, qtyStep: qtyStep });
         }
         hideAlert();
         updateBasketTitle(stock);
@@ -745,7 +761,7 @@
         const item = basket.get(uid);
         if (!item) return;
 
-        const step = item.pricedByDozen ? 12 : 1;
+        const step = item.pricedByDozen ? 12 : (Number(item.qtyStep) > 0 ? Number(item.qtyStep) : 1);
         if (action === 'inc') {
             item.qty = roundQty(item.qty + step);
         } else if (action === 'dec') {

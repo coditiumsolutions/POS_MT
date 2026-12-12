@@ -40,6 +40,11 @@ public sealed class ProductFormViewModel
     [Display(Name = "Max Stock")]
     public decimal MaximumStock { get; set; }
 
+    /// <summary>Qty added each time this product is tapped/scanned on Cash POS (e.g. 0.5, 1.5).</summary>
+    [Range(0.001, 100000)]
+    [Display(Name = "POS Add Qty")]
+    public decimal PosQuantityStep { get; set; } = 1m;
+
     [Display(Name = "Tax %")]
     public decimal TaxPercent { get; set; }
 

@@ -110,6 +110,16 @@ using (var scope = app.Services.CreateScope())
 
     try
     {
+        var productSchema = scope.ServiceProvider.GetRequiredService<IProductSchemaService>();
+        await productSchema.EnsureSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Could not ensure Products schema columns at startup.");
+    }
+
+    try
+    {
         var userSchema = scope.ServiceProvider.GetRequiredService<IUserSchemaService>();
         await userSchema.EnsureSchemaAsync();
     }

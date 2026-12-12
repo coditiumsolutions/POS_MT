@@ -49,6 +49,10 @@ public partial class Product
     [Column(TypeName = "decimal(18, 3)")]
     public decimal MaximumStock { get; set; }
 
+    /// <summary>Quantity added on each POS click/scan (e.g. 0.5 or 1.5 for milk/yogurt). Dozen units still use 12.</summary>
+    [Column(TypeName = "decimal(18, 3)")]
+    public decimal PosQuantityStep { get; set; } = 1m;
+
     [Column(TypeName = "decimal(5, 2)")]
     public decimal TaxPercent { get; set; }
 

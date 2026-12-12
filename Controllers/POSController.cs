@@ -2837,6 +2837,7 @@ public class POSController : Controller
                 SalePrice = x.SalePrice,
                 CategoryUid = x.CategoryUid,
                 ImagePath = x.ImagePath,
+                PosQuantityStep = x.PosQuantityStep <= 0 ? 1m : x.PosQuantityStep,
                 UnitName = null,
                 UnitCode = null
             })

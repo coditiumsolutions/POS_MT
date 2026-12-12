@@ -23,6 +23,8 @@ public class YogurtProductionController : Controller
     private const string TxProductionOut = "ProductionOut";
     private const string TxProductionIn = "ProductionIn";
     private const string ProductionRemarkPrefix = "Yogurt production";
+    /// <summary>Marks stock txs that correct a past day only and must not change live/today Inventory.CurrentQuantity.</summary>
+    private const string NoLiveStockMarker = "#NoLive";
 
     private readonly POSDbContext _db;
     private readonly IAuditService _audit;
@@ -45,11 +47,12 @@ public class YogurtProductionController : Controller
         => Math.Round(yogurtKg * RecipeMilkKg / RecipeYogurtKg, 3);
 
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken ct)
+    public async Task<IActionResult> Index(DateTime? productionDate, CancellationToken ct)
     {
         _navContext.SetArea("Purchases");
         ViewData["Title"] = "Yogurt Production";
-        var model = await BuildPageModelAsync(0, DateTime.Today, ct);
+        var day = (productionDate ?? DateTime.Today).Date;
+        var model = await BuildPageModelAsync(0, day, ct);
         return View(model);
     }
 
@@ -122,6 +125,8 @@ public class YogurtProductionController : Controller
 
         var yogurtLineTotal = Math.Round(yogurtQty * yogurt.SalePrice, 2);
         var stamp = DateTime.Now;
+        // All stock/invoice chronology uses the chosen production day (not "today").
+        var productionAt = productionDate.Date.Add(stamp.TimeOfDay);
         var invoiceNo = $"YOG-{productionDate:yyyyMMdd}-{stamp:HHmmssfff}";
         while (await _db.SalesInvoices.AnyAsync(x => x.InvoiceNo == invoiceNo, ct))
             invoiceNo = $"YOG-{productionDate:yyyyMMdd}-{stamp:HHmmssfff}-{Random.Shared.Next(10, 99)}";
@@ -129,8 +134,6 @@ public class YogurtProductionController : Controller
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            // Keep wall-clock time on the chosen production day for invoice/stock chronology.
-            var productionAt = productionDate.Date.Add(stamp.TimeOfDay);
             var remarks = $"{ProductionRemarkPrefix}: {milkQty:0.###} kg {milk.ProductName} → {yogurtQty:0.###} kg {yogurt.ProductName} (40:32)";
 
             var invoice = new SalesInvoice
@@ -155,7 +158,7 @@ public class YogurtProductionController : Controller
                 PaymentStatus = "Paid",
                 InvoiceStatus = "Completed",
                 Remarks = remarks,
-                CreatedDate = stamp
+                CreatedDate = productionAt
             };
             _db.SalesInvoices.Add(invoice);
             await _db.SaveChangesAsync(ct);
@@ -203,8 +206,11 @@ public class YogurtProductionController : Controller
             await _audit.WriteAsync("Create", "SalesInvoices", invoice.Uid.ToString(), remarks, ct);
             await tx.CommitAsync(ct);
 
+            var liveNote = productionDate >= DateTime.Today
+                ? "Live stock updated."
+                : "Previous date only — today’s live inventory was not changed.";
             TempData["Success"] =
-                $"Produced {yogurtQty:0.###} kg yogurt on {productionDate:dd-MMM-yyyy} (used {milkQty:0.###} kg milk). Sales invoice {invoiceNo} created.";
+                $"Produced {yogurtQty:0.###} kg yogurt on {productionDate:dd-MMM-yyyy} (used {milkQty:0.###} kg milk). {liveNote} Sales invoice {invoiceNo}.";
             return RedirectToAction("Details", "SalesInvoices", new { id = invoice.Uid });
         }
         catch (Exception ex)
@@ -237,20 +243,15 @@ public class YogurtProductionController : Controller
                     .Select(w => w.WarehouseName)
                     .FirstOrDefaultAsync(ct);
 
+                var asOfDay = (productionDate ?? DateTime.Today).Date;
                 if (milk is not null)
                 {
-                    milkAvail = await _db.Inventories.AsNoTracking()
-                        .Where(i => i.WarehouseUid == wh && i.ProductUid == milk.Uid)
-                        .Select(i => i.CurrentQuantity)
-                        .FirstOrDefaultAsync(ct);
+                    milkAvail = await GetQuantityAsOfAsync(milk.Uid, wh, asOfDay, ct);
                 }
 
                 if (yogurt is not null)
                 {
-                    yogurtAvail = await _db.Inventories.AsNoTracking()
-                        .Where(i => i.WarehouseUid == wh && i.ProductUid == yogurt.Uid)
-                        .Select(i => i.CurrentQuantity)
-                        .FirstOrDefaultAsync(ct);
+                    yogurtAvail = await GetQuantityAsOfAsync(yogurt.Uid, wh, asOfDay, ct);
                 }
             }
             catch (InvalidOperationException)
@@ -292,12 +293,23 @@ public class YogurtProductionController : Controller
         DateTime now,
         CancellationToken ct)
     {
+        // Past production date: ledger that day only — do not touch live/today Inventory.CurrentQuantity.
+        var applyToLiveStock = now.Date >= DateTime.Today;
+        var histTag = applyToLiveStock ? string.Empty : $" {NoLiveStockMarker}";
+
         var milkInv = await GetOrCreateInventoryAsync(milkUid, warehouseUid, now, ct);
-        // Always deduct full recipe qty — allow negative availability (10 − 40 = −30).
-        milkInv.QuantityOut += milkQty;
-        milkInv.CurrentQuantity -= milkQty;
-        milkInv.LastStockDate = now;
-        milkInv.UpdatedDate = now;
+        // Always deduct full recipe qty on the production day — allow negative (10 − 40 = −30).
+        if (applyToLiveStock)
+        {
+            milkInv.QuantityOut += milkQty;
+            milkInv.CurrentQuantity -= milkQty;
+            milkInv.LastStockDate = now;
+            milkInv.UpdatedDate = now;
+        }
+
+        var milkBalance = applyToLiveStock
+            ? milkInv.CurrentQuantity
+            : await GetQuantityAsOfAsync(milkUid, warehouseUid, now.Date, ct) - milkQty;
 
         _db.InventoryTransactions.Add(new InventoryTransaction
         {
@@ -309,28 +321,35 @@ public class YogurtProductionController : Controller
             ReferenceNo = invoiceNo,
             QuantityIn = 0,
             QuantityOut = milkQty,
-            BalanceQuantity = milkInv.CurrentQuantity,
+            BalanceQuantity = milkBalance,
             UnitCost = milkInv.AverageCost,
-            Remarks = $"{ProductionRemarkPrefix} → {yogurtName}",
+            Remarks = $"{ProductionRemarkPrefix} → {yogurtName}{histTag}",
             UserUid = userUid,
             TerminalUid = terminalUid,
             CreatedDate = now
         });
 
         var yogurtInv = await GetOrCreateInventoryAsync(yogurtUid, warehouseUid, now, ct);
-        var previousQty = yogurtInv.CurrentQuantity;
-        var previousValue = previousQty * yogurtInv.AverageCost;
         var unitCost = milkQty > 0 && yogurtQty > 0
             ? Math.Round(milkInv.AverageCost * milkQty / yogurtQty, 2)
             : yogurtInv.AverageCost;
 
-        yogurtInv.QuantityIn += yogurtQty;
-        yogurtInv.CurrentQuantity += yogurtQty;
-        yogurtInv.AverageCost = yogurtInv.CurrentQuantity <= 0
-            ? unitCost
-            : Math.Round((previousValue + yogurtQty * unitCost) / yogurtInv.CurrentQuantity, 2);
-        yogurtInv.LastStockDate = now;
-        yogurtInv.UpdatedDate = now;
+        if (applyToLiveStock)
+        {
+            var previousQty = yogurtInv.CurrentQuantity;
+            var previousValue = previousQty * yogurtInv.AverageCost;
+            yogurtInv.QuantityIn += yogurtQty;
+            yogurtInv.CurrentQuantity += yogurtQty;
+            yogurtInv.AverageCost = yogurtInv.CurrentQuantity <= 0
+                ? unitCost
+                : Math.Round((previousValue + yogurtQty * unitCost) / yogurtInv.CurrentQuantity, 2);
+            yogurtInv.LastStockDate = now;
+            yogurtInv.UpdatedDate = now;
+        }
+
+        var yogurtBalance = applyToLiveStock
+            ? yogurtInv.CurrentQuantity
+            : await GetQuantityAsOfAsync(yogurtUid, warehouseUid, now.Date, ct) + yogurtQty;
 
         _db.InventoryTransactions.Add(new InventoryTransaction
         {
@@ -342,9 +361,9 @@ public class YogurtProductionController : Controller
             ReferenceNo = invoiceNo,
             QuantityIn = yogurtQty,
             QuantityOut = 0,
-            BalanceQuantity = yogurtInv.CurrentQuantity,
+            BalanceQuantity = yogurtBalance,
             UnitCost = unitCost,
-            Remarks = $"{ProductionRemarkPrefix} from {milkName}",
+            Remarks = $"{ProductionRemarkPrefix} from {milkName}{histTag}",
             UserUid = userUid,
             TerminalUid = terminalUid,
             CreatedDate = now
@@ -372,6 +391,47 @@ public class YogurtProductionController : Controller
         _db.Inventories.Add(inv);
         await _db.SaveChangesAsync(ct);
         return inv;
+    }
+
+    /// <summary>
+    /// Stock as of end of <paramref name="asOfDate"/>.
+    /// Live/today balance ignores past-only (#NoLive) corrections; past days include them.
+    /// </summary>
+    private async Task<decimal> GetQuantityAsOfAsync(
+        int productUid,
+        int warehouseUid,
+        DateTime asOfDate,
+        CancellationToken ct)
+    {
+        var current = await _db.Inventories.AsNoTracking()
+            .Where(i => i.WarehouseUid == warehouseUid && i.ProductUid == productUid)
+            .Select(i => i.CurrentQuantity)
+            .FirstOrDefaultAsync(ct);
+
+        // Today (and future): live sellable stock only — past-dated production must not change this.
+        if (asOfDate.Date >= DateTime.Today)
+            return current;
+
+        var endExclusive = asOfDate.Date.AddDays(1);
+
+        // Remove live movements after asOf (those are in CurrentQuantity).
+        var afterLive = await _db.InventoryTransactions.AsNoTracking()
+            .Where(t => t.WarehouseUid == warehouseUid
+                        && t.ProductUid == productUid
+                        && t.TransactionDate >= endExclusive
+                        && (t.Remarks == null || !t.Remarks.Contains(NoLiveStockMarker)))
+            .SumAsync(t => (decimal?)(t.QuantityIn - t.QuantityOut), ct) ?? 0m;
+
+        // Add past-only corrections through asOf (not stored in CurrentQuantity).
+        var histThrough = await _db.InventoryTransactions.AsNoTracking()
+            .Where(t => t.WarehouseUid == warehouseUid
+                        && t.ProductUid == productUid
+                        && t.TransactionDate < endExclusive
+                        && t.Remarks != null
+                        && t.Remarks.Contains(NoLiveStockMarker))
+            .SumAsync(t => (decimal?)(t.QuantityIn - t.QuantityOut), ct) ?? 0m;
+
+        return current - afterLive + histThrough;
     }
 
     private async Task<Product?> FindYogurtProductAsync(CancellationToken ct)

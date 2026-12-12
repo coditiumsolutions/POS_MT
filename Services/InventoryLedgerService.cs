@@ -242,7 +242,8 @@ public sealed class InventoryLedgerService : IInventoryLedgerService
         int? userUid,
         int? terminalUid,
         CancellationToken cancellationToken = default,
-        bool allowAdditional = false)
+        bool allowAdditional = false,
+        DateTime? transactionDate = null)
     {
         if (lines.Count == 0 || warehouseUid <= 0)
             return;
@@ -255,7 +256,7 @@ public sealed class InventoryLedgerService : IInventoryLedgerService
                 return;
         }
 
-        var now = DateTime.Now;
+        var now = ResolveLedgerDate(transactionDate);
         foreach (var group in lines.Where(x => x.ProductUid > 0 && x.Quantity > 0)
                      .GroupBy(x => x.ProductUid))
         {
@@ -304,12 +305,13 @@ public sealed class InventoryLedgerService : IInventoryLedgerService
         InventoryLineMovement lineDelta,
         int? userUid,
         int? terminalUid,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTime? transactionDate = null)
     {
         if (lineDelta.ProductUid <= 0 || lineDelta.Quantity == 0 || warehouseUid <= 0)
             return;
 
-        var now = DateTime.Now;
+        var now = ResolveLedgerDate(transactionDate);
         var name = string.IsNullOrWhiteSpace(lineDelta.ProductName)
             ? lineDelta.ProductUid.ToString()
             : lineDelta.ProductName.Trim();
@@ -583,5 +585,14 @@ public sealed class InventoryLedgerService : IInventoryLedgerService
         if (string.IsNullOrEmpty(value) || value.Length <= max)
             return value;
         return value[..(max - 3)] + "...";
+    }
+
+    /// <summary>Use the document date when provided so backdated purchases/stock land on that day.</summary>
+    private static DateTime ResolveLedgerDate(DateTime? transactionDate)
+    {
+        var stamp = DateTime.Now;
+        if (transactionDate is not { } d || d == default)
+            return stamp;
+        return d.TimeOfDay == TimeSpan.Zero ? d.Date.Add(stamp.TimeOfDay) : d;
     }
 }

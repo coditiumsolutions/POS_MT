@@ -246,11 +246,13 @@ public class PurchaseInvoicesController : Controller
             // Always resolve against the purchase branch so stock cannot post to another branch's warehouse.
             var warehouseUid = await _inventory.ResolveWarehouseUidAsync(e.WarehouseUid, e.BranchUid, ct);
             e.WarehouseUid = warehouseUid;
-            await _inventory.ApplyPurchaseAsync(e.Uid, e.PurchaseInvoiceNo, warehouseUid, movements, e.UserUid, e.TerminalUid, ct);
+            await _inventory.ApplyPurchaseAsync(
+                e.Uid, e.PurchaseInvoiceNo, warehouseUid, movements, e.UserUid, e.TerminalUid, ct,
+                allowAdditional: false, transactionDate: e.PurchaseDate);
             await _db.SaveChangesAsync(ct);
 
             yogurtMsg = await ApplyYogurtMilkConsumptionAsync(
-                movements, warehouseUid, e.BranchUid, e.UserUid, e.TerminalUid, e.PurchaseInvoiceNo, ct);
+                movements, warehouseUid, e.BranchUid, e.UserUid, e.TerminalUid, e.PurchaseInvoiceNo, e.PurchaseDate, ct);
         }
 
         await _audit.WriteAsync("Create", "PurchaseInvoices", e.Uid.ToString(),
@@ -385,7 +387,8 @@ public class PurchaseInvoicesController : Controller
                     },
                     e.UserUid,
                     e.TerminalUid,
-                    ct);
+                    ct,
+                    e.PurchaseDate);
 
                 await _inventory.ApplyPurchaseQuantityDeltaAsync(
                     e.Uid,
@@ -400,7 +403,8 @@ public class PurchaseInvoicesController : Controller
                     },
                     e.UserUid,
                     e.TerminalUid,
-                    ct);
+                    ct,
+                    e.PurchaseDate);
 
                 yogurtMovements.Add(new InventoryLineMovement
                 {
@@ -426,7 +430,8 @@ public class PurchaseInvoicesController : Controller
                     },
                     e.UserUid,
                     e.TerminalUid,
-                    ct);
+                    ct,
+                    e.PurchaseDate);
 
                 if (delta > 0)
                 {
@@ -480,14 +485,14 @@ public class PurchaseInvoicesController : Controller
             await _db.SaveChangesAsync(ct);
             await _inventory.ApplyPurchaseAsync(
                 e.Uid, e.PurchaseInvoiceNo, warehouseUid, newMovements, e.UserUid, e.TerminalUid, ct,
-                allowAdditional: true);
+                allowAdditional: true, transactionDate: e.PurchaseDate);
             yogurtMovements.AddRange(newMovements);
         }
 
         if (yogurtMovements.Count > 0)
         {
             yogurtMsg = await ApplyYogurtMilkConsumptionAsync(
-                yogurtMovements, warehouseUid, e.BranchUid, e.UserUid, e.TerminalUid, e.PurchaseInvoiceNo, ct);
+                yogurtMovements, warehouseUid, e.BranchUid, e.UserUid, e.TerminalUid, e.PurchaseInvoiceNo, e.PurchaseDate, ct);
         }
 
         await RecalculatePurchaseTotalsAsync(e, ct);
@@ -896,6 +901,7 @@ public class PurchaseInvoicesController : Controller
         int? userUid,
         int? terminalUid,
         string purchaseInvoiceNo,
+        DateTime consumptionDate,
         CancellationToken ct)
     {
         var yogurtQty = movements
@@ -931,7 +937,8 @@ public class PurchaseInvoicesController : Controller
             terminalUid,
             terminalName,
             purchaseInvoiceNo,
-            ct);
+            ct,
+            consumptionDate);
 
         return result.Message;
     }

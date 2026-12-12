@@ -4,9 +4,10 @@ namespace POS_MT.ViewModels;
 
 public sealed class YogurtProductionViewModel
 {
-    /// <summary>Date the yogurt was produced (used on sales invoice and stock movements).</summary>
+    /// <summary>Date the yogurt was produced (used on sales invoice and milk/yogurt stock movements).</summary>
     [Required]
     [DataType(DataType.Date)]
+    [DisplayFormat(DataFormatString = "{0:yyyy-MM-dd}", ApplyFormatInEditMode = true)]
     [Display(Name = "Production Date")]
     public DateTime ProductionDate { get; set; } = DateTime.Today;
 

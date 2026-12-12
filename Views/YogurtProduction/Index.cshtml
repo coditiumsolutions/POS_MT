@@ -33,6 +33,7 @@
                     <div class="invoice-meta-field">
                         <input asp-for="ProductionDate"
                                type="date"
+                               asp-format="{0:yyyy-MM-dd}"
                                class="form-control form-control-sm invoice-meta-input"
                                required />
                         <span asp-validation-for="ProductionDate" class="text-danger"></span>
@@ -63,11 +64,13 @@
             </div>
             <p class="small text-muted mt-2 mb-3">
                 Example: 32 kg yogurt uses 40 kg milk · 16 kg yogurt uses 20 kg milk.
+                If Production Date is <strong>today</strong>, milk/yogurt change live stock.
+                If it is a <strong>previous date</strong>, only that day’s quantity changes — today’s inventory is not added or reduced.
                 Milk stock can go negative (e.g. available 10 − 40 = −30). Sales invoice customer: <strong>Shop</strong>.
             </p>
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary"
-                        onclick="return confirm('Produce yogurt? Deducts milk (may go negative), adds yogurt, creates sales invoice for Shop.');">
+                        onclick="return confirm('Produce yogurt on the selected Production Date? Previous dates do not change today’s live milk/yogurt stock.');">
                     Produce &amp; Create Sales Invoice
                 </button>
                 <a class="btn btn-outline-secondary" asp-controller="PurchaseInvoices" asp-action="Index">Back to Purchases</a>
@@ -76,7 +79,9 @@
     </div>
     <div class="col-lg-5">
         <div class="bg-white border rounded p-3">
-            <h2 class="h6 text-uppercase text-muted mb-3">Current stock</h2>
+            <h2 class="h6 text-uppercase text-muted mb-3">
+                Stock as of @Model.ProductionDate.ToString("dd-MMM-yyyy")
+            </h2>
             <dl class="row mb-0 small">
                 <dt class="col-5">Branch</dt>
                 <dd class="col-7">@(Model.BranchName ?? "—")</dd>
@@ -101,17 +106,27 @@
             var ratio = @Model.MilkPerYogurtKg.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var yogurt = document.getElementById('yogurtQty');
             var milk = document.getElementById('milkQtyDisplay');
-            if (!yogurt || !milk) return;
-            function sync() {
-                var y = Number(String(yogurt.value || '').replace(',', '.'));
-                if (!Number.isFinite(y) || y <= 0) {
-                    milk.value = '';
-                    return;
+            var dateInput = document.getElementById('ProductionDate');
+            if (yogurt && milk) {
+                function sync() {
+                    var y = Number(String(yogurt.value || '').replace(',', '.'));
+                    if (!Number.isFinite(y) || y <= 0) {
+                        milk.value = '';
+                        return;
+                    }
+                    milk.value = (Math.round(y * ratio * 1000) / 1000).toString();
                 }
-                milk.value = (Math.round(y * ratio * 1000) / 1000).toString();
+                yogurt.addEventListener('input', sync);
+                sync();
             }
-            yogurt.addEventListener('input', sync);
-            sync();
+            if (dateInput) {
+                dateInput.addEventListener('change', function () {
+                    if (!dateInput.value) return;
+                    var url = new URL(window.location.href);
+                    url.searchParams.set('productionDate', dateInput.value);
+                    window.location.href = url.pathname + '?' + url.searchParams.toString();
+                });
+            }
         })();
     </script>
 }

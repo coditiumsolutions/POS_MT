@@ -204,6 +204,7 @@ public partial class POSDbContext : DbContext
         {
             entity.Property(e => e.CreatedDate).HasDefaultValueSql(nowSql);
             entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.Property(e => e.PosQuantityStep).HasDefaultValue(1m);
             entity.Property(e => e.Uid).ValueGeneratedOnAdd();
         });
 

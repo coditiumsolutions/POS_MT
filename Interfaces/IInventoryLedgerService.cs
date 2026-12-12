@@ -71,7 +71,8 @@ public interface IInventoryLedgerService
         int? userUid,
         int? terminalUid,
         CancellationToken cancellationToken = default,
-        bool allowAdditional = false);
+        bool allowAdditional = false,
+        DateTime? transactionDate = null);
 
     /// <summary>
     /// Adjust stock for a quantity change on an existing purchase line
@@ -84,7 +85,8 @@ public interface IInventoryLedgerService
         InventoryLineMovement lineDelta,
         int? userUid,
         int? terminalUid,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        DateTime? transactionDate = null);
 
     Task ReversePurchaseAsync(
         int purchaseInvoiceUid,

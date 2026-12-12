@@ -13,6 +13,7 @@ public interface IYogurtRecipeService
     /// <summary>
     /// After Fresh Yogurt is received (e.g. purchase), deduct milk at the same warehouse and create a Shop sales invoice.
     /// Yogurt stock itself is not changed here — caller already added it.
+    /// <paramref name="consumptionDate"/> stamps the milk deduction and Shop invoice (defaults to now).
     /// </summary>
     Task<YogurtRecipeApplyResult> ConsumeMilkForReceivedYogurtAsync(
         decimal yogurtQty,
@@ -23,7 +24,8 @@ public interface IYogurtRecipeService
         int? terminalUid,
         string? terminalName,
         string sourceReferenceNo,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        DateTime? consumptionDate = null);
 }
 
 public sealed class YogurtRecipeApplyResult

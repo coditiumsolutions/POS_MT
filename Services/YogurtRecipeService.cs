@@ -36,7 +36,8 @@ public sealed class YogurtRecipeService : IYogurtRecipeService
         int? terminalUid,
         string? terminalName,
         string sourceReferenceNo,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        DateTime? consumptionDate = null)
     {
         yogurtQty = Math.Round(yogurtQty, 3);
         if (yogurtQty <= 0 || warehouseUid <= 0)
@@ -54,7 +55,11 @@ public sealed class YogurtRecipeService : IYogurtRecipeService
         }
 
         var milkQty = MilkForYogurt(yogurtQty);
-        var now = DateTime.Now;
+        var stamp = DateTime.Now;
+        // Prefer caller date (e.g. purchase / production day) so milk is not always stamped "today".
+        var now = consumptionDate is { } d && d != default
+            ? (d.TimeOfDay == TimeSpan.Zero ? d.Date.Add(stamp.TimeOfDay) : d)
+            : stamp;
         var shopCustomerUid = await EnsureShopCustomerUidAsync(ct);
 
         var paymentMethodUid = await _db.PaymentMethods.AsNoTracking()

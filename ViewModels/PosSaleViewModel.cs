@@ -14,6 +14,9 @@ public sealed class PosProductItemViewModel
     public string? UnitName { get; set; }
     public string? UnitCode { get; set; }
 
+    /// <summary>Qty added per POS click/scan (e.g. 0.5 / 1.5). Dozen-priced items still use 12.</summary>
+    public decimal PosQuantityStep { get; set; } = 1m;
+
     /// <summary>Sale price is for one dozen; POS qty is in pieces (12 = one dozen).</summary>
     public bool PricedByDozen =>
         (!string.IsNullOrWhiteSpace(UnitName) && UnitName.Contains("dozen", StringComparison.OrdinalIgnoreCase))
